@@ -2997,7 +2997,7 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                         let desc_w = avail.saturating_sub(name_part.chars().count() + 3);
                         spans.push(Span::styled(name_part, Style::default().fg(Color::Gray)));
                         spans.push(Span::styled(
-                            format!(" — {}", truncate(desc, desc_w)),
+                            format!(" - {}", truncate(desc, desc_w)),
                             Style::default().fg(Color::DarkGray),
                         ));
                     } else {
@@ -3249,7 +3249,7 @@ fn draw_inspector_pane(f: &mut Frame<'_>, app: &AppState<'_>, area: Rect, full_s
             ];
             if let Some(ref desc) = dep.dep_description {
                 row_spans.push(Span::styled(
-                    format!(" — {}", desc),
+                    format!(" - {}", desc),
                     Style::default().fg(Color::DarkGray),
                 ));
             }

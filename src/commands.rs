@@ -506,7 +506,7 @@ pub fn cmd_deps(db: &Database, name: &str, json: bool) -> Result<()> {
                 .map(|v| format!(" {v}"))
                 .unwrap_or_default();
             match &d.dep_description {
-                Some(desc) => println!("  - {}{} — {}", d.dep_name, ver, desc),
+                Some(desc) => println!("  - {}{} - {}", d.dep_name, ver, desc),
                 None => println!("  - {}{}", d.dep_name, ver),
             }
         }
