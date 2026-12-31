@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod daemon;
 mod db;
+mod hooks;
 mod model;
 mod remove;
 mod service;
@@ -23,7 +24,7 @@ fn main() -> Result<()> {
     let mut database = Database::open(&db_path)?;
 
     match args.command {
-        None | Some(Commands::Tui) => tui::run_tui(&mut database, &cfg),
+        None | Some(Commands::Tui) => tui::run_tui(&mut database, &mut cfg),
         Some(Commands::Sync) => commands::cmd_sync(&mut database, &cfg, args.json),
         Some(Commands::List {
             source,
@@ -72,6 +73,13 @@ fn main() -> Result<()> {
             purge_data,
             yes,
         }) => commands::cmd_remove(&mut database, &cfg, &name, purge_data, yes),
+        Some(Commands::Leftovers { clean, yes }) => {
+            commands::cmd_leftovers(&database, clean, yes, args.json)
+        }
+        Some(Commands::Hook { action }) => commands::cmd_hook(action),
+        Some(Commands::RecordExec { command }) => {
+            commands::cmd_record_exec(&mut database, &cfg, &command)
+        }
         Some(Commands::Snapshot { label }) => {
             commands::cmd_snapshot(&mut database, label, args.json)
         }

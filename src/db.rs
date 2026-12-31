@@ -884,6 +884,83 @@ impl Database {
         Ok(())
     }
 
+    /// Fast binary lookup for shell `record-exec` hooks.
+    pub fn resolve_binary_for_exec(&self, token: &str, bin_name: &str) -> Result<Option<String>> {
+        if token.starts_with('/') {
+            let exact: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT b.software_id
+                     FROM binaries b
+                     JOIN software s ON s.id = b.software_id
+                     WHERE s.status = 'installed' AND b.path = ?1
+                     LIMIT 1",
+                    params![token],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if exact.is_some() {
+                return Ok(exact);
+            }
+        }
+
+        // Prefer portable/appimage over system packages if a user binary shadows a system command
+        let matched: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT b.software_id
+                 FROM binaries b
+                 JOIN software s ON s.id = b.software_id
+                 WHERE s.status = 'installed' AND b.bin_name = ?1
+                 ORDER BY CASE s.source
+                    WHEN 'portable' THEN 0
+                    WHEN 'appimage' THEN 1
+                    WHEN 'flatpak' THEN 2
+                    WHEN 'aur' THEN 3
+                    ELSE 4
+                 END
+                 LIMIT 1",
+                params![bin_name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(matched)
+    }
+
+    /// Lightweight single-invocation usage update used by shell hooks for short-lived CLI commands.
+    pub fn record_quick_open(&mut self, software_id: &str, executable: &str, ts: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO usage_sessions (software_id, started_at, ended_at, duration_secs, executable, pid)
+             VALUES (?1, ?2, ?2, 0, ?3, 0)",
+            params![software_id, ts, executable],
+        )?;
+        tx.execute(
+            "UPDATE software
+             SET open_count = open_count + 1,
+                 last_used_at = MAX(COALESCE(last_used_at, 0), ?1)
+             WHERE id = ?2",
+            params![ts, software_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Returns all currently-installed stored data/config/cache paths so `leftovers` never flags active dirs.
+    pub fn installed_data_paths(&self) -> Result<HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT d.dep_name
+             FROM dependencies d
+             JOIN software s ON s.id = d.software_id
+             WHERE s.status = 'installed'
+               AND d.dep_kind IN ('config_dir', 'data_dir', 'cache_dir')",
+        )?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.into_iter().collect())
+    }
+
     pub fn get_stats(&self) -> Result<StatsSummary> {
         let installed_total: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM software WHERE status = 'installed'",

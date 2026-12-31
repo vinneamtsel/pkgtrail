@@ -44,8 +44,9 @@ Notes on how `pkgtrail` is structured internally, how data is stored, and how to
 | `src/backends/pacman.rs` | Reads `/var/lib/pacman/local/*/desc` and `files`, detects foreign/AUR packages via `pacman -Qmq`, and parses `/var/log/pacman.log` |
 | `src/backends/flatpak.rs` | Lists Flatpak apps, reads runtime metadata and `~/.var/app/*` dirs, and parses `flatpak history` |
 | `src/backends/portable.rs` | Scans watched dirs for AppImages and single-file executables, computes sampled SHA-256 fingerprints, and extracts ELF shared libs |
-| `src/backends/apt.rs` | Reads `/var/lib/dpkg/status`, `/var/lib/apt/extended_states`, and `/var/log/dpkg.log` |
-| `src/backends/dnf.rs` | Queries installed packages via `rpm -qa` |
+| `src/backends/apt.rs` | Reads `/var/lib/dpkg/status`, `/var/lib/dpkg/info/*.list`, `/var/lib/apt/extended_states`, and `/var/log/dpkg.log` |
+| `src/backends/dnf.rs` | Queries `rpm` packages, dependencies, file lists, `dnf repoquery --userinstalled`, and DNF5/DNF4 SQLite transaction history |
+| `src/hooks.rs` | Generates `zsh`/`bash`/`fish` preexec hooks, pacman ALPM hook, and handles fast `record-exec` CLI tracking |
 | `src/sync.rs` | Runs available backends inside a single SQLite transaction, reconciles installed/updated/removed transitions, refreshes deps/binaries, and creates auto-snapshots on drift |
 | `src/remove.rs` | Builds removal plans, checks reverse dependencies, runs native uninstallers (`pacman -Rns`, `yay -Rns`, `flatpak uninstall`, etc.) or deletes portable files, and guards stored data cleanup |
 | `src/daemon.rs` | User-space `/proc` process poller with multi-process session deduplication + `notify` watcher for auto-sync |

@@ -4,7 +4,7 @@ Keep track of everything installed on your Linux machine.
 
 `pkgtrail` tracks your software history, dependencies, stored data, and app usage in a single local SQLite database. It is inspired by how declarative systems like NixOS always know what is installed and why, brought to regular Linux distros (Arch, Debian/Ubuntu, Fedora, etc.) without changing how you install software.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-cyan)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-v0.3.0-cyan)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org)
 
@@ -28,13 +28,17 @@ The longer you use a Linux install, the messier it gets. After a few months it i
   - **Arch Linux (`pacman` + `AUR`)**: Reads `/var/lib/pacman/local` directly (no root needed) and imports your past history from `/var/log/pacman.log`.
   - **Flatpak**: Tracks installed apps, runtimes, `~/.var/app/*` data folders, and `flatpak history`.
   - **AppImages and portable binaries**: Scans `~/Applications`, `~/.local/bin`, `~/bin`, `/usr/local/bin`, and any folder you add. Detects AppImages automatically, hashes files (SHA-256) to notice updates, and reads ELF shared libraries safely without running the binary.
-  - **Debian/Ubuntu (`apt`/`dpkg`) and Fedora (`dnf`/`rpm`)**: Built on the same pluggable backend trait. Arch and portable tracking are the most battle-tested so far; see the [Roadmap](docs/ROADMAP.md) for cross-distro status.
-- **Stored data detection**: Finds where apps keep their files across `~/.config/*`, `~/.local/share/*`, `~/.cache/*`, `~/.local/state/*`, `~/.<app>`, user `.desktop` files, and symlinked portable app bundles, along with disk sizes.
+  - **Debian/Ubuntu (`apt`/`dpkg`)**: Reads `/var/lib/dpkg/status`, `/var/lib/dpkg/info/*.list` (binaries, `.desktop` apps, `/etc` configs), `extended_states`, and `/var/log/dpkg.log`.
+  - **Fedora/RHEL (`dnf`/`rpm`)**: Reads `rpm` packages, dependencies, binary/desktop file lists, `dnf repoquery --userinstalled`, and DNF5/DNF4 SQLite transaction history.
+- **Stored data and leftover detection**: Finds where apps keep their files across `~/.config/*`, `~/.local/share/*`, `~/.cache/*`, `~/.local/state/*`, `~/.<app>`, user `.desktop` files, and symlinked portable app bundles, along with disk sizes. Run `pkgtrail leftovers` to find data left behind by uninstalled apps.
 - **Safe removal from CLI or TUI**:
   - Uses `sudo pacman -Rns` (or `paru`/`yay -Rns` for AUR) so shared dependencies needed by other apps stay untouched.
   - Deletes portable binaries and AppImages directly, then asks which stored data folders you also want to remove (nothing is deleted unless you check it).
   - Warns you upfront if other installed packages depend on what you are removing.
-- **Background usage tracker (no root needed)**: A lightweight `systemd --user` daemon polls `/proc` (including FUSE-mounted AppImages via `APPIMAGE` and Flatpaks via `FLATPAK_ID`) to count app opens, last-used dates, and total runtime. It also watches package logs and portable folders to auto-sync changes.
+- **Usage tracking (daemon + shell hooks, no root needed)**:
+  - A lightweight `systemd --user` daemon polls `/proc` (including FUSE-mounted AppImages via `APPIMAGE` and Flatpaks via `FLATPAK_ID`) to count app opens, last-used dates, and total runtime, while watching package logs and portable folders for auto-sync.
+  - Optional non-blocking shell hooks (`pkgtrail hook init zsh|bash|fish`) track fast CLI commands like `rg`, `jq`, or `git` with zero prompt lag.
+  - Optional pacman ALPM hook (`pkgtrail hook pacman`) triggers an automatic sync right after every `pacman` install, upgrade, or removal.
 - **Snapshots and export**: Automatically saves a snapshot whenever your installed software changes, so you can run `pkgtrail diff` between points in time or export your explicit app list to TOML or JSON.
 
 ## Quick start
@@ -66,13 +70,32 @@ pkgtrail sync
 pkgtrail
 ```
 
-### 4. Enable the usage tracker daemon (optional)
+### 4. Enable usage tracking and hooks (optional)
 
-Runs as a regular user service (no root required):
+User daemon for GUI apps, Flatpaks, AppImages, and live auto-sync (no root needed):
 
 ```bash
 pkgtrail service install
 pkgtrail service status
+```
+
+Track fast CLI commands (`rg`, `jq`, `fd`, `git`, etc.) in your shell:
+
+```bash
+# zsh (~/.zshrc)
+eval "$(pkgtrail hook init zsh)"
+
+# bash (~/.bashrc)
+eval "$(pkgtrail hook init bash)"
+
+# fish (~/.config/fish/config.fish)
+pkgtrail hook init fish | source
+```
+
+Auto-sync after every `pacman` transaction on Arch:
+
+```bash
+pkgtrail hook pacman | sudo tee /etc/pacman.d/hooks/pkgtrail.hook >/dev/null
 ```
 
 ## Using the TUI
@@ -116,6 +139,9 @@ pkgtrail log --since 7d                      # Recent installs, upgrades, and re
 pkgtrail unused --days 30                    # Explicit apps not opened in 30+ days
 pkgtrail note ffmpeg "screen recording"      # Save a note explaining why you installed it
 pkgtrail remove <name>                       # Safe uninstall with optional data cleanup
+pkgtrail leftovers [--clean]                 # Find (or clean) data left by removed apps
+pkgtrail hook init zsh|bash|fish             # Print shell hook for fast CLI tracking
+pkgtrail hook pacman                         # Print pacman ALPM post-transaction hook
 pkgtrail snapshot "before-upgrade"           # Save a labeled snapshot
 pkgtrail diff                                # Diff snapshots or compare against current state
 pkgtrail export --format toml > apps.toml    # Export a manifest across all sources
@@ -145,7 +171,7 @@ ignore_binaries = ["pkgtrail", "sh", "bash", "zsh", "fish", "dash"]
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md): How the database, backends, sync engine, and daemon work.
-- [Roadmap](docs/ROADMAP.md): What is done, cross-distro status, and planned `v0.3.0` tasks.
+- [Roadmap](docs/ROADMAP.md): What is done and planned `v0.4.0` tasks.
 
 ## License
 

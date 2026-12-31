@@ -1,7 +1,8 @@
-use crate::backends::compute_path_size;
-use crate::cli::{ExportFormat, ServiceAction, WatchDirAction, parse_event_type_arg};
+use crate::backends::{compute_path_size, discover_stored_data_live};
+use crate::cli::{ExportFormat, HookAction, ServiceAction, WatchDirAction, parse_event_type_arg};
 use crate::config::Config;
 use crate::db::{Database, EventFilter, ListFilter, SortBy};
+use crate::hooks;
 use crate::model::*;
 use crate::remove;
 use crate::service;
@@ -11,7 +12,7 @@ use chrono::{DateTime, Local, Utc};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn format_ts(ts: Option<i64>) -> String {
     let Some(t) = ts else {
@@ -668,6 +669,156 @@ pub fn cmd_remove(
 
     // Re-sync so pkgtrail's ledger & snapshot reflect the removal immediately
     let _ = sync::run_sync(db, config);
+    Ok(())
+}
+
+pub fn cmd_leftovers(db: &Database, clean: bool, yes: bool, json: bool) -> Result<()> {
+    #[derive(Serialize)]
+    struct LeftoverItem {
+        software_id: String,
+        software_name: String,
+        source: SourceKind,
+        removed_at: Option<i64>,
+        path: String,
+        kind: DepKind,
+        size_bytes: u64,
+    }
+
+    let Some(home) = dirs::home_dir() else {
+        bail!("could not determine home directory");
+    };
+
+    let all_rows = db.list_software(&ListFilter {
+        include_removed: true,
+        ..Default::default()
+    })?;
+    let removed_rows: Vec<SoftwareRecord> = all_rows
+        .into_iter()
+        .filter(|r| r.status == SoftwareStatus::Removed)
+        .collect();
+
+    let active_paths = db.installed_data_paths()?;
+    let installed_names: HashSet<String> = db
+        .list_software(&ListFilter::default())?
+        .into_iter()
+        .map(|r| r.name.to_ascii_lowercase())
+        .collect();
+
+    let mut seen_paths: HashSet<PathBuf> = HashSet::new();
+    let mut leftovers: Vec<LeftoverItem> = Vec::new();
+
+    for rec in &removed_rows {
+        if installed_names.contains(&rec.name.to_ascii_lowercase()) {
+            continue;
+        }
+        for dep in discover_stored_data_live(&rec.name, rec.install_path.as_deref()) {
+            if !matches!(
+                dep.dep_kind,
+                DepKind::ConfigDir | DepKind::DataDir | DepKind::CacheDir
+            ) {
+                continue;
+            }
+            if active_paths.contains(&dep.dep_name) {
+                continue;
+            }
+            let p = PathBuf::from(&dep.dep_name);
+            if !remove::is_safe_user_data_path(&p, &home) || !seen_paths.insert(p.clone()) {
+                continue;
+            }
+            let size_bytes = compute_path_size(&p);
+            leftovers.push(LeftoverItem {
+                software_id: rec.id.clone(),
+                software_name: rec.name.clone(),
+                source: rec.source,
+                removed_at: rec.removed_at,
+                path: dep.dep_name,
+                kind: dep.dep_kind,
+                size_bytes,
+            });
+        }
+    }
+
+    leftovers.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&leftovers)?);
+        return Ok(());
+    }
+
+    if leftovers.is_empty() {
+        println!("No leftover user data directories found for removed software.");
+        return Ok(());
+    }
+
+    let total_bytes: u64 = leftovers.iter().map(|l| l.size_bytes).sum();
+    println!(
+        "{:<22} {:<11} {:<7} {:<10} {}",
+        "REMOVED SOFTWARE", "REMOVED", "KIND", "SIZE", "PATH"
+    );
+    println!("{}", "-".repeat(92));
+    for item in &leftovers {
+        let kind_lbl = match item.kind {
+            DepKind::ConfigDir => "cfg",
+            DepKind::CacheDir => "cache",
+            _ => "data",
+        };
+        println!(
+            "{:<22} {:<11} {:<7} {:<10} {}",
+            truncate(&item.software_name, 22),
+            format_ts_date(item.removed_at),
+            kind_lbl,
+            format_bytes(item.size_bytes as i64),
+            item.path
+        );
+    }
+    println!(
+        "\n{} leftover path(s) found ({} reclaimable).",
+        leftovers.len(),
+        format_bytes(total_bytes as i64)
+    );
+
+    if clean {
+        let confirmed = yes
+            || prompt_yes_no(&format!(
+                "Delete all {} leftover path(s) ({})?",
+                leftovers.len(),
+                format_bytes(total_bytes as i64)
+            ))?;
+        if confirmed {
+            let paths: Vec<PathBuf> = leftovers.iter().map(|l| PathBuf::from(&l.path)).collect();
+            let outcome = remove::delete_user_data_paths(&paths);
+            println!(
+                "Deleted {} leftover path(s), freed {}.",
+                outcome.data_deleted.len(),
+                format_bytes(outcome.bytes_freed as i64)
+            );
+            for err in outcome.errors {
+                eprintln!("  warning: {}", err);
+            }
+        } else {
+            println!("Cancelled.");
+        }
+    } else {
+        println!("Run `pkgtrail leftovers --clean` to remove them interactively.");
+    }
+
+    Ok(())
+}
+
+pub fn cmd_hook(action: HookAction) -> Result<()> {
+    match action {
+        HookAction::Init { shell } => {
+            print!("{}", hooks::render_shell_hook(&shell)?);
+        }
+        HookAction::Pacman => {
+            print!("{}", hooks::render_pacman_hook());
+        }
+    }
+    Ok(())
+}
+
+pub fn cmd_record_exec(db: &mut Database, config: &Config, command: &str) -> Result<()> {
+    let _ = hooks::record_cli_exec(db, config, command)?;
     Ok(())
 }
 

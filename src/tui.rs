@@ -1,6 +1,6 @@
 use crate::backends::{compute_path_size, discover_stored_data_live};
 use crate::commands::{format_ts, format_ts_date, format_version_delta, truncate};
-use crate::config::Config;
+use crate::config::{Config, TuiPrefs};
 use crate::db::{Database, EventFilter, EventSortBy, ListFilter, SortBy, SortDir};
 use crate::model::*;
 use crate::remove::{self, RemovalPlan};
@@ -103,6 +103,26 @@ impl SoftwareViewPreset {
             SoftwareViewPreset::Lifecycle => "Lifecycle (Version + Installed + Updated)",
             SoftwareViewPreset::Compact => "Compact (Version + Size)",
             SoftwareViewPreset::Custom => "Custom",
+        }
+    }
+
+    fn as_key(self) -> &'static str {
+        match self {
+            SoftwareViewPreset::Overview => "overview",
+            SoftwareViewPreset::Usage => "usage",
+            SoftwareViewPreset::Lifecycle => "lifecycle",
+            SoftwareViewPreset::Compact => "compact",
+            SoftwareViewPreset::Custom => "custom",
+        }
+    }
+
+    fn from_key(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "usage" => SoftwareViewPreset::Usage,
+            "lifecycle" => SoftwareViewPreset::Lifecycle,
+            "compact" => SoftwareViewPreset::Compact,
+            "custom" => SoftwareViewPreset::Custom,
+            _ => SoftwareViewPreset::Overview,
         }
     }
 
@@ -465,6 +485,24 @@ impl InspectorDock {
         }
     }
 
+    fn as_key(self) -> &'static str {
+        match self {
+            InspectorDock::Right => "right",
+            InspectorDock::Bottom => "bottom",
+            InspectorDock::Left => "left",
+            InspectorDock::Top => "top",
+        }
+    }
+
+    fn from_key(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bottom" => InspectorDock::Bottom,
+            "left" => InspectorDock::Left,
+            "top" => InspectorDock::Top,
+            _ => InspectorDock::Right,
+        }
+    }
+
     fn next(self) -> Self {
         match self {
             InspectorDock::Right => InspectorDock::Bottom,
@@ -608,7 +646,8 @@ enum ModalItem {
 
 struct AppState<'a> {
     db: &'a mut Database,
-    config: &'a Config,
+    config: &'a mut Config,
+    persist_prefs: bool,
     tab: ActiveTab,
     focus: FocusPane,
     input_mode: InputMode,
@@ -632,14 +671,41 @@ struct AppState<'a> {
 }
 
 impl<'a> AppState<'a> {
-    fn new(db: &'a mut Database, config: &'a Config) -> Result<Self> {
+    fn new(db: &'a mut Database, config: &'a mut Config, persist_prefs: bool) -> Result<Self> {
         let stats = db.get_stats()?;
         let mut collapsed_groups = HashSet::new();
         collapsed_groups.insert(format!("cat:{}", Category::Libraries.as_str()));
 
+        let prefs = config.tui.clone();
+        let view_preset = SoftwareViewPreset::from_key(&prefs.view_preset);
+        let columns = if view_preset == SoftwareViewPreset::Custom {
+            SoftwareColumns {
+                source: prefs.col_source,
+                version: prefs.col_version,
+                description: prefs.col_description,
+                opens: prefs.col_opens,
+                last_used: prefs.col_last_used,
+                runtime: prefs.col_runtime,
+                installed: prefs.col_installed,
+                updated: prefs.col_updated,
+                size: prefs.col_size,
+                category: prefs.col_category,
+            }
+        } else {
+            SoftwareColumns::from_preset(view_preset)
+        };
+        let hist_columns = HistoryColumns {
+            timestamp: prefs.hist_timestamp,
+            source: prefs.hist_source,
+            action: prefs.hist_action,
+            version: prefs.hist_version,
+            origin: prefs.hist_origin,
+        };
+
         let mut app = Self {
             db,
             config,
+            persist_prefs,
             tab: ActiveTab::Software,
             focus: FocusPane::List,
             input_mode: InputMode::Normal,
@@ -654,8 +720,8 @@ impl<'a> AppState<'a> {
                 sort_dir: SortDir::Asc,
                 search_query: String::new(),
                 unused_days: 30,
-                view_preset: SoftwareViewPreset::Overview,
-                columns: SoftwareColumns::from_preset(SoftwareViewPreset::Overview),
+                view_preset,
+                columns,
                 software: Vec::new(),
                 tree_rows: Vec::new(),
                 collapsed_groups,
@@ -664,9 +730,9 @@ impl<'a> AppState<'a> {
                 tree_state: ListState::default(),
                 detail: None,
                 detail_scroll: 0,
-                inspector_visible: false,
-                inspector_dock: InspectorDock::Right,
-                inspector_pct: 36,
+                inspector_visible: prefs.inspector_visible,
+                inspector_dock: InspectorDock::from_key(&prefs.inspector_dock),
+                inspector_pct: prefs.inspector_pct.clamp(20, 75),
             },
             hist: HistoryTabState {
                 source_filter: None,
@@ -675,7 +741,7 @@ impl<'a> AppState<'a> {
                 sort_by: EventSortBy::Timestamp,
                 sort_dir: SortDir::Desc,
                 search_query: String::new(),
-                columns: HistoryColumns::default(),
+                columns: hist_columns,
                 events: Vec::new(),
                 event_state: ListState::default(),
             },
@@ -688,7 +754,7 @@ impl<'a> AppState<'a> {
                 snap_state: ListState::default(),
                 snap_diff: None,
                 diff_scroll: 0,
-                diff_pct: 60,
+                diff_pct: prefs.diff_pct.clamp(25, 80),
             },
             modal_title: String::new(),
             modal_items: Vec::new(),
@@ -699,6 +765,34 @@ impl<'a> AppState<'a> {
         };
         app.reload_all()?;
         Ok(app)
+    }
+
+    fn save_tui_prefs(&mut self) {
+        self.config.tui = TuiPrefs {
+            view_preset: self.sw.view_preset.as_key().to_string(),
+            col_source: self.sw.columns.source,
+            col_version: self.sw.columns.version,
+            col_description: self.sw.columns.description,
+            col_opens: self.sw.columns.opens,
+            col_last_used: self.sw.columns.last_used,
+            col_runtime: self.sw.columns.runtime,
+            col_installed: self.sw.columns.installed,
+            col_updated: self.sw.columns.updated,
+            col_size: self.sw.columns.size,
+            col_category: self.sw.columns.category,
+            inspector_visible: self.sw.inspector_visible,
+            inspector_dock: self.sw.inspector_dock.as_key().to_string(),
+            inspector_pct: self.sw.inspector_pct,
+            diff_pct: self.snaps.diff_pct,
+            hist_timestamp: self.hist.columns.timestamp,
+            hist_source: self.hist.columns.source,
+            hist_action: self.hist.columns.action,
+            hist_version: self.hist.columns.version,
+            hist_origin: self.hist.columns.origin,
+        };
+        if self.persist_prefs {
+            let _ = self.config.save();
+        }
     }
 
     fn reload_all(&mut self) -> Result<()> {
@@ -1645,26 +1739,32 @@ impl<'a> AppState<'a> {
                 if !self.sw.inspector_visible {
                     self.focus = FocusPane::List;
                 }
+                self.save_tui_prefs();
             }
             ModalItem::SwInspectorDock(dock) => {
                 self.sw.inspector_dock = dock;
                 self.sw.inspector_visible = true;
+                self.save_tui_prefs();
             }
             ModalItem::SwInspectorResize(delta) => {
                 self.sw.inspector_visible = true;
                 self.sw.inspector_pct = (self.sw.inspector_pct as i16 + delta).clamp(20, 75) as u16;
+                self.save_tui_prefs();
             }
             ModalItem::SwPreset(preset) => {
                 self.sw.view_preset = preset;
                 self.sw.columns = SoftwareColumns::from_preset(preset);
+                self.save_tui_prefs();
             }
             ModalItem::SwColumn(col) => {
                 col.toggle(&mut self.sw.columns);
                 self.sw.view_preset = SoftwareViewPreset::Custom;
+                self.save_tui_prefs();
             }
             // --- History Columns ---
             ModalItem::HistColumn(col) => {
                 col.toggle(&mut self.hist.columns);
+                self.save_tui_prefs();
             }
         }
         Ok(())
@@ -1818,7 +1918,7 @@ fn step_list(state: &mut ListState, len: usize, delta: isize) {
 // Terminal Event Loop
 // ---------------------------------------------------------------------------
 
-pub fn run_tui(db: &mut Database, config: &Config) -> Result<()> {
+pub fn run_tui(db: &mut Database, config: &mut Config) -> Result<()> {
     if db.get_stats()?.installed_total == 0 {
         let _ = sync::run_sync(db, config);
     }
@@ -1841,9 +1941,9 @@ pub fn run_tui(db: &mut Database, config: &Config) -> Result<()> {
 fn tui_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     db: &mut Database,
-    config: &Config,
+    config: &mut Config,
 ) -> Result<()> {
-    let mut app = AppState::new(db, config)?;
+    let mut app = AppState::new(db, config, true)?;
 
     loop {
         terminal.draw(|f| draw_ui(f, &mut app))?;
@@ -2038,6 +2138,7 @@ fn tui_loop(
                     if !app.sw.inspector_visible {
                         app.focus = FocusPane::List;
                     }
+                    app.save_tui_prefs();
                 }
                 KeyCode::Char('I') if app.tab == ActiveTab::Software => {
                     if !app.sw.inspector_visible {
@@ -2045,22 +2146,27 @@ fn tui_loop(
                     } else {
                         app.sw.inspector_dock = app.sw.inspector_dock.next();
                     }
+                    app.save_tui_prefs();
                 }
                 KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Char('>') => match app.tab {
                     ActiveTab::Software if app.sw.inspector_visible => {
                         app.sw.inspector_pct = (app.sw.inspector_pct + 5).min(75);
+                        app.save_tui_prefs();
                     }
                     ActiveTab::Snapshots => {
                         app.snaps.diff_pct = (app.snaps.diff_pct + 5).min(80);
+                        app.save_tui_prefs();
                     }
                     _ => {}
                 },
                 KeyCode::Char('-') | KeyCode::Char('<') => match app.tab {
                     ActiveTab::Software if app.sw.inspector_visible => {
                         app.sw.inspector_pct = app.sw.inspector_pct.saturating_sub(5).max(20);
+                        app.save_tui_prefs();
                     }
                     ActiveTab::Snapshots => {
                         app.snaps.diff_pct = app.snaps.diff_pct.saturating_sub(5).max(25);
+                        app.save_tui_prefs();
                     }
                     _ => {}
                 },
@@ -4217,8 +4323,8 @@ mod tests {
     #[test]
     fn renders_gracefully_across_terminal_sizes_and_modals() {
         let mut db = seed_test_db();
-        let cfg = Config::default();
-        let mut app = AppState::new(&mut db, &cfg).unwrap();
+        let mut cfg = Config::default();
+        let mut app = AppState::new(&mut db, &mut cfg, false).unwrap();
 
         // Test tiny, compact, medium, and wide terminal dimensions
         for (w, h) in [(24, 8), (40, 14), (80, 24), (100, 30), (140, 40)] {
@@ -4278,8 +4384,8 @@ mod tests {
     #[test]
     fn tab_filters_and_search_are_strictly_isolated() {
         let mut db = seed_test_db();
-        let cfg = Config::default();
-        let mut app = AppState::new(&mut db, &cfg).unwrap();
+        let mut cfg = Config::default();
+        let mut app = AppState::new(&mut db, &mut cfg, false).unwrap();
 
         // Apply filter & search on Tab 1 (Software)
         app.tab = ActiveTab::Software;
@@ -4310,8 +4416,8 @@ mod tests {
     #[test]
     fn inspector_is_hidden_by_default_and_can_toggle_move_and_resize() {
         let mut db = seed_test_db();
-        let cfg = Config::default();
-        let mut app = AppState::new(&mut db, &cfg).unwrap();
+        let mut cfg = Config::default();
+        let mut app = AppState::new(&mut db, &mut cfg, false).unwrap();
 
         // Hidden by default so main table gets 100% space
         assert!(!app.sw.inspector_visible);
@@ -4333,5 +4439,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tui_prefs_persist_in_config_roundtrip() {
+        let mut db = seed_test_db();
+        let mut cfg = Config::default();
+        {
+            let mut app = AppState::new(&mut db, &mut cfg, false).unwrap();
+            app.sw.view_preset = SoftwareViewPreset::Usage;
+            app.sw.columns = SoftwareColumns::from_preset(SoftwareViewPreset::Usage);
+            app.sw.inspector_visible = true;
+            app.sw.inspector_dock = InspectorDock::Bottom;
+            app.sw.inspector_pct = 45;
+            app.save_tui_prefs();
+        }
+        // Re-opening AppState with the saved Config restores exact layout & view
+        let app2 = AppState::new(&mut db, &mut cfg, false).unwrap();
+        assert_eq!(app2.sw.view_preset, SoftwareViewPreset::Usage);
+        assert!(app2.sw.columns.opens);
+        assert!(app2.sw.columns.last_used);
+        assert!(app2.sw.inspector_visible);
+        assert_eq!(app2.sw.inspector_dock, InspectorDock::Bottom);
+        assert_eq!(app2.sw.inspector_pct, 45);
     }
 }

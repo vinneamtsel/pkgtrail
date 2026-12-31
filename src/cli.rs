@@ -168,6 +168,30 @@ pub enum Commands {
         yes: bool,
     },
 
+    /// Find leftover config, data, and cache directories left behind by removed software
+    Leftovers {
+        /// Interactively prompt to delete detected leftover directories
+        #[arg(long)]
+        clean: bool,
+
+        /// Skip confirmation prompt when used with --clean
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+
+    /// Generate shell hooks (for short-lived CLI tracking) or pacman ALPM hook
+    Hook {
+        #[command(subcommand)]
+        action: HookAction,
+    },
+
+    /// Internal fast command used by shell hooks to record a CLI invocation
+    #[command(hide = true)]
+    RecordExec {
+        /// Command line or executable name
+        command: String,
+    },
+
     /// Create a point-in-time snapshot (generation) of currently installed software
     Snapshot {
         /// Optional human-readable label (e.g. "before-kde-upgrade")
@@ -245,6 +269,17 @@ pub enum ServiceAction {
     Status,
     /// Stop, disable, and remove the user systemd service
     Uninstall,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HookAction {
+    /// Print shell preexec hook to track fast CLI commands (zsh, bash, or fish)
+    Init {
+        /// Shell name: zsh, bash, or fish
+        shell: String,
+    },
+    /// Print an Arch Linux pacman ALPM hook to auto-sync after package transactions
+    Pacman,
 }
 
 pub fn parse_event_type_arg(raw: &str) -> Option<EventType> {

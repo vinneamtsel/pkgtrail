@@ -26,7 +26,7 @@ pub fn build_backends(config: &Config) -> Vec<Box<dyn SourceBackend>> {
         Box::new(flatpak::FlatpakBackend),
         Box::new(portable::PortableBackend::new(config.watch_dirs.clone())),
         Box::new(apt::AptBackend::default()),
-        Box::new(dnf::DnfBackend),
+        Box::new(dnf::DnfBackend::default()),
     ]
 }
 
