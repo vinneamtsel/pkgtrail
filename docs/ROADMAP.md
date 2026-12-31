@@ -6,14 +6,14 @@ Use this document to track completed milestones, ongoing work, known limitations
 
 ## Current Status
 
-- **Version**: `v0.1.0` (Initial Public Release)
+- **Version**: `v0.2.0` (Public Release)
 - **Primary Platform Tested**: Arch Linux (`x86_64`)
 - **Storage Engine**: SQLite (WAL mode)
 - **Architecture**: Pluggable `SourceBackend` trait + CLI + Responsive Collapsible Ratatui TUI + User-space Daemon
 
 ---
 
-## Completed Milestones (`v0.1.0`)
+## Completed Milestones (`v0.1.0` – `v0.2.0`)
 
 - [x] **Core Ledger & Schema (`src/db.rs`, `src/model.rs`)**
   - [x] Unified `software` inventory table across package managers and portable apps
@@ -56,7 +56,7 @@ Use this document to track completed milestones, ongoing work, known limitations
 
 ---
 
-## Next Up — Active Tasks (`v0.2.0`)
+## Next Up — Active Tasks (`v0.3.0`)
 
 ### High Priority
 - [ ] **Pacman ALPM Hook Integration**: Ship an optional `/etc/pacman.d/hooks/pkgtrail.hook` template (plus `pkgtrail hook print`) so every `pacman` transaction triggers an immediate sync even when the daemon isn't running.
@@ -79,7 +79,7 @@ Use this document to track completed milestones, ongoing work, known limitations
 
 ---
 
-## Future Upgrades (`v0.3.0+`)
+## Future Upgrades (`v0.4.0+`)
 
 - [ ] **Declarative Diff & Reconcile (`pkgtrail apply --dry-run manifest.toml`)**: Compare a saved `pkgtrail export` manifest against another machine (or fresh install) and generate the exact `pacman`/`yay`/`flatpak` commands and missing AppImage checklist to reproduce your setup—bridging imperative distros even closer to Nix.
 - [ ] **Optional Kernel-Level Tracker (eBPF / Netlink Proc Connector)**: Opt-in privileged collector (`pkgtrail-ebpf` or `CAP_BPF` helper) hooking `sched_process_exec` for zero-miss, sub-millisecond tracking of *every* binary execution with near-zero CPU overhead.
@@ -92,8 +92,8 @@ Use this document to track completed milestones, ongoing work, known limitations
 
 ---
 
-## Known Limitations (v0.1.0)
+## Known Limitations (v0.2.0)
 
-1. **Sub-second CLI commands**: The user-space `/proc` poller runs every 1.5s by default, so very short-lived CLI commands (<1.5s) are not counted until shell hooks (`v0.2.0`) or eBPF (`v0.3.0`) are added. GUI apps, editors, browsers, terminals, Flatpaks, and AppImages are tracked reliably.
-2. **DNF history**: `dnf.rs` currently captures installed RPM packages and install timestamps via `rpm -qa`, while multi-version DNF transaction history parsing is queued for `v0.2.0`.
+1. **Sub-second CLI commands**: The user-space `/proc` poller runs every 1.5s by default, so very short-lived CLI commands (<1.5s) are not counted until shell hooks (`v0.3.0`) or eBPF (`v0.4.0+`) are added. GUI apps, editors, browsers, terminals, Flatpaks, and AppImages are tracked reliably.
+2. **DNF history**: `dnf.rs` currently captures installed RPM packages and install timestamps via `rpm -qa`, while multi-version DNF transaction history parsing is queued for `v0.3.0`.
 3. **Log rotation**: Backfill currently reads `/var/log/pacman.log` and `/var/log/dpkg.log` (not rotated `.gz` archives yet). Once `pkgtrail` has synced once, it preserves all historical events permanently in SQLite even if system logs are rotated or truncated later.

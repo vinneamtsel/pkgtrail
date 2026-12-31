@@ -4,7 +4,7 @@
 
 `pkgtrail` is a fast, local-first software provenance, history, dependency, and usage tracker for imperative Linux distributions (Arch, Debian/Ubuntu, Fedora, and more) — inspired by the clarity of declarative systems like NixOS, without changing how you install software.
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-cyan)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-v0.2.0-cyan)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org)
 
