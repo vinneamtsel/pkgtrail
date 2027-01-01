@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach binaries to (e.g. v0.4.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    name: Build Linux x86_64 (static musl)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain & musl target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup toolchain install stable
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build static Linux x86_64 binary
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          strip target/x86_64-unknown-linux-musl/release/pkgtrail
+
+      - name: Package release archive
+        run: |
+          STAGE="dist/pkgtrail-linux-x86_64"
+          mkdir -p "$STAGE/assets"
+          cp target/x86_64-unknown-linux-musl/release/pkgtrail "$STAGE/pkgtrail"
+          cp assets/icon-launcher.png "$STAGE/assets/icon-launcher.png"
+          cp install.sh LICENSE README.md "$STAGE/"
+          chmod +x "$STAGE/pkgtrail" "$STAGE/install.sh"
+          tar -C dist -czf pkgtrail-linux-x86_64.tar.gz pkgtrail-linux-x86_64
+          sha256sum pkgtrail-linux-x86_64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" pkgtrail-linux-x86_64.tar.gz SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" pkgtrail-linux-x86_64.tar.gz SHA256SUMS.txt \
+              --title "$TAG" \
+              --generate-notes
+          fi

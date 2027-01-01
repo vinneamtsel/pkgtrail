@@ -90,7 +90,19 @@ The longer you use a Linux install, the messier it gets. After a few months it i
 
 ## Installation
 
-### Quick install (binary + app launcher icon, no sudo)
+### Quick install (prebuilt Linux `x86_64` binary, no Rust or sudo needed)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vinneamtsel/pkgtrail/main/install.sh | bash
+```
+
+This downloads the latest static Linux binary from [Releases](https://github.com/vinneamtsel/pkgtrail/releases), verifies its SHA-256 checksum, and installs:
+
+- Binary: `~/.local/bin/pkgtrail`
+- App icon: `~/.local/share/icons/hicolor/512x512/apps/pkgtrail.png`
+- App menu entry: `~/.local/share/applications/pkgtrail.desktop`
+
+### Build from source
 
 ```bash
 git clone https://github.com/vinneamtsel/pkgtrail.git
@@ -98,13 +110,7 @@ cd pkgtrail
 ./install.sh
 ```
 
-This builds the release binary (if needed) and installs:
-
-- Binary: `~/.local/bin/pkgtrail`
-- App icon: `~/.local/share/icons/hicolor/512x512/apps/pkgtrail.png`
-- App menu entry: `~/.local/share/applications/pkgtrail.desktop`
-
-To rebuild after pulling updates, run `./install.sh --build`. To remove the binary and menu entry later (while keeping your database and config), run `./install.sh --uninstall`.
+To rebuild after pulling updates, run `./install.sh --build`. To remove the binary and menu entry later (while keeping your database and config), run `./install.sh --uninstall` (or `curl -fsSL https://raw.githubusercontent.com/vinneamtsel/pkgtrail/main/install.sh | bash -s -- --uninstall`).
 
 Make sure `~/.local/bin` is in your `PATH`.
 
