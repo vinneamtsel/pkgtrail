@@ -90,14 +90,21 @@ The longer you use a Linux install, the messier it gets. After a few months it i
 
 ## Installation
 
-### Build from source
+### Quick install (binary + app launcher icon, no sudo)
 
 ```bash
 git clone https://github.com/vinneamtsel/pkgtrail.git
 cd pkgtrail
-cargo build --release
-install -Dm755 target/release/pkgtrail ~/.local/bin/pkgtrail
+./install.sh
 ```
+
+This builds the release binary (if needed) and installs:
+
+- Binary: `~/.local/bin/pkgtrail`
+- App icon: `~/.local/share/icons/hicolor/512x512/apps/pkgtrail.png`
+- App menu entry: `~/.local/share/applications/pkgtrail.desktop`
+
+To rebuild after pulling updates, run `./install.sh --build`. To remove the binary and menu entry later (while keeping your database and config), run `./install.sh --uninstall`.
 
 Make sure `~/.local/bin` is in your `PATH`.
 
