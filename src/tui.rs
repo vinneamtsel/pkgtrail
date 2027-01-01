@@ -279,18 +279,31 @@ impl SoftwareColId {
 
     fn width(self) -> usize {
         match self {
-            SoftwareColId::Source => 4,
-            SoftwareColId::Version => 14,
+            SoftwareColId::Source => 3,
+            SoftwareColId::Version => 15,
             SoftwareColId::Description => 24,
-            SoftwareColId::Age => 8,
+            SoftwareColId::Age => 7,
             SoftwareColId::Opens => 6,
-            SoftwareColId::LastUsed => 12,
-            SoftwareColId::Runtime => 9,
-            SoftwareColId::Installed => 11,
-            SoftwareColId::Updated => 11,
+            SoftwareColId::LastUsed => 11,
+            SoftwareColId::Runtime => 8,
+            SoftwareColId::Installed => 10,
+            SoftwareColId::Updated => 10,
             SoftwareColId::Size => 9,
-            SoftwareColId::Category => 14,
+            SoftwareColId::Category => 15,
         }
+    }
+
+    fn is_right_aligned(self) -> bool {
+        matches!(
+            self,
+            SoftwareColId::Opens
+                | SoftwareColId::LastUsed
+                | SoftwareColId::Runtime
+                | SoftwareColId::Age
+                | SoftwareColId::Installed
+                | SoftwareColId::Updated
+                | SoftwareColId::Size
+        )
     }
 
     fn is_enabled(self, cols: &SoftwareColumns) -> bool {
@@ -2716,6 +2729,20 @@ fn event_color(et: EventType) -> Color {
 // Tab 1: Software (Dynamic Column Layout + Collapsible Tree + Inspector)
 // ---------------------------------------------------------------------------
 
+const COL_GAP: &str = "  ";
+const COL_GAP_W: usize = 2;
+
+fn format_cell(text: &str, width: usize, right_align: bool) -> String {
+    let trimmed = truncate(text, width);
+    let len = trimmed.chars().count();
+    let pad = width.saturating_sub(len);
+    if right_align {
+        format!("{}{}", " ".repeat(pad), trimmed)
+    } else {
+        format!("{}{}", trimmed, " ".repeat(pad))
+    }
+}
+
 struct ActiveSwLayout {
     show_source: bool,
     name_w: usize,
@@ -2727,21 +2754,25 @@ fn compute_software_layout(
     inner_w: usize,
     max_indent: usize,
 ) -> ActiveSwLayout {
-    let show_source = cols.source && inner_w >= 26;
-    let prefix_w = max_indent + 2 + if show_source { 4 } else { 0 };
-    let min_name_w = 16usize;
+    // Keep 1 char right margin so the rightmost column doesn't press against the border
+    let usable_w = inner_w.saturating_sub(1);
+    let show_source = cols.source && usable_w >= 28;
+    // Left prefix: indent + "▸ " (2) + optional ("SRC" (3) + "  " (2))
+    let prefix_w = max_indent + 2 + if show_source { 3 + COL_GAP_W } else { 0 };
+    let min_name_w = 18usize;
 
-    // Right-hand columns in visual priority order
+    // Group left-aligned text columns first, then right-aligned metric/date columns,
+    // so text never collides with right-aligned values and columns scan cleanly left-to-right.
     let desired: Vec<SoftwareColId> = [
+        SoftwareColId::Version,
+        SoftwareColId::Category,
+        SoftwareColId::Description,
         SoftwareColId::Opens,
         SoftwareColId::LastUsed,
         SoftwareColId::Runtime,
-        SoftwareColId::Version,
         SoftwareColId::Age,
         SoftwareColId::Installed,
         SoftwareColId::Updated,
-        SoftwareColId::Category,
-        SoftwareColId::Description,
         SoftwareColId::Size,
     ]
     .into_iter()
@@ -2751,21 +2782,20 @@ fn compute_software_layout(
     let mut chosen: Vec<(SoftwareColId, usize)> = Vec::new();
     let mut used_right = 0usize;
 
-    // Add columns that fit cleanly alongside Name
     for col in desired {
         let col_w = col.width();
-        let needed = col_w + 1; // +1 spacing
-        if prefix_w + min_name_w + used_right + needed <= inner_w {
+        let needed = COL_GAP_W + col_w;
+        if prefix_w + min_name_w + used_right + needed <= usable_w {
             chosen.push((col, col_w));
             used_right += needed;
         }
     }
 
-    let remaining = inner_w.saturating_sub(prefix_w + used_right);
+    let remaining = usable_w.saturating_sub(prefix_w + used_right);
     let has_desc = chosen.iter().any(|(c, _)| *c == SoftwareColId::Description);
 
     let name_w = if has_desc {
-        let target_name = (remaining / 2).clamp(min_name_w, 26);
+        let target_name = (remaining * 2 / 5).clamp(min_name_w, 28);
         let extra_for_desc = remaining.saturating_sub(target_name);
         for (c, w) in &mut chosen {
             if *c == SoftwareColId::Description {
@@ -2888,15 +2918,16 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
     let inner_w = inner.width as usize;
     let layout = compute_software_layout(&app.sw.columns, inner_w, max_indent);
 
-    // 1. Render crisp dynamic Column Header row
+    // 1. Render crisp dynamic Column Header row (aligned 1:1 with data rows below)
     let mut header_spans = vec![Span::raw(" ".repeat(max_indent + 2))];
     if layout.show_source {
         header_spans.push(Span::styled(
-            format!("{:<4}", "SRC"),
+            format_cell("SRC", 3, false),
             Style::default()
                 .fg(Color::DarkGray)
                 .add_modifier(Modifier::BOLD),
         ));
+        header_spans.push(Span::raw(COL_GAP));
     }
     let name_hdr = if app.sw.sort_by == SortBy::Name {
         format!("NAME {}", app.sw.sort_dir.arrow())
@@ -2904,7 +2935,7 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         "NAME".to_string()
     };
     header_spans.push(Span::styled(
-        format!("{:<w$}", truncate(&name_hdr, layout.name_w), w = layout.name_w),
+        format_cell(&name_hdr, layout.name_w, false),
         Style::default()
             .fg(if app.sw.sort_by == SortBy::Name {
                 Color::Cyan
@@ -2921,16 +2952,9 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         } else {
             col_id.header().to_string()
         };
-        let aligned = if matches!(
-            col_id,
-            SoftwareColId::Opens | SoftwareColId::Size | SoftwareColId::Runtime | SoftwareColId::Age
-        ) {
-            format!(" {:>w$}", truncate(&hdr, *col_w), w = *col_w)
-        } else {
-            format!(" {:<w$}", truncate(&hdr, *col_w), w = *col_w)
-        };
+        header_spans.push(Span::raw(COL_GAP));
         header_spans.push(Span::styled(
-            aligned,
+            format_cell(&hdr, *col_w, col_id.is_right_aligned()),
             Style::default()
                 .fg(if is_sorted { Color::Cyan } else { Color::DarkGray })
                 .add_modifier(Modifier::BOLD),
@@ -3007,9 +3031,10 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
 
                 if layout.show_source {
                     spans.push(Span::styled(
-                        format!("{:<4}", rec.source.badge()),
+                        format_cell(rec.source.badge(), 3, false),
                         Style::default().fg(source_color(rec.source)),
                     ));
+                    spans.push(Span::raw(COL_GAP));
                 }
 
                 let name_style = if rec.status == SoftwareStatus::Removed {
@@ -3021,21 +3046,19 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                 };
 
                 spans.push(Span::styled(
-                    format!("{:<w$}", truncate(&rec.name, layout.name_w), w = layout.name_w),
+                    format_cell(&rec.name, layout.name_w, false),
                     name_style,
                 ));
 
                 for (col_id, col_w) in &layout.right_cols {
-                    let (val, style, right_align) = match col_id {
+                    let (val, style) = match col_id {
                         SoftwareColId::Source => (
                             rec.source.badge().to_string(),
                             Style::default().fg(source_color(rec.source)),
-                            false,
                         ),
                         SoftwareColId::Version => (
                             rec.current_version.as_deref().unwrap_or("-").to_string(),
                             Style::default().fg(Color::Gray),
-                            false,
                         ),
                         SoftwareColId::Description => {
                             let txt = rec
@@ -3048,12 +3071,11 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                             } else {
                                 Style::default().fg(Color::DarkGray)
                             };
-                            (txt.to_string(), st, false)
+                            (txt.to_string(), st)
                         }
                         SoftwareColId::Age => (
                             format_age(rec.first_installed_at, now_ts),
                             Style::default().fg(Color::Cyan),
-                            true,
                         ),
                         SoftwareColId::Opens => (
                             rec.open_count.to_string(),
@@ -3062,7 +3084,6 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                             } else {
                                 Style::default().fg(Color::DarkGray)
                             },
-                            true,
                         ),
                         SoftwareColId::LastUsed => (
                             format_ts_date(rec.last_used_at),
@@ -3071,7 +3092,6 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                             } else {
                                 Style::default().fg(Color::DarkGray)
                             },
-                            false,
                         ),
                         SoftwareColId::Runtime => (
                             format_duration(rec.total_runtime_secs),
@@ -3080,36 +3100,30 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                             } else {
                                 Style::default().fg(Color::DarkGray)
                             },
-                            true,
                         ),
                         SoftwareColId::Installed => (
                             format_ts_date(rec.first_installed_at),
                             Style::default().fg(Color::DarkGray),
-                            false,
                         ),
                         SoftwareColId::Updated => (
                             format_ts_date(rec.last_updated_at),
                             Style::default().fg(Color::DarkGray),
-                            false,
                         ),
                         SoftwareColId::Size => (
                             format_bytes(rec.size_bytes.unwrap_or(0)),
                             Style::default().fg(Color::DarkGray),
-                            true,
                         ),
                         SoftwareColId::Category => (
                             rec.category.label().to_string(),
                             Style::default().fg(Color::DarkGray),
-                            false,
                         ),
                     };
 
-                    let formatted = if right_align {
-                        format!(" {:>w$}", truncate(&val, *col_w), w = *col_w)
-                    } else {
-                        format!(" {:<w$}", truncate(&val, *col_w), w = *col_w)
-                    };
-                    spans.push(Span::styled(formatted, style));
+                    spans.push(Span::raw(COL_GAP));
+                    spans.push(Span::styled(
+                        format_cell(&val, *col_w, col_id.is_right_aligned()),
+                        style,
+                    ));
                 }
 
                 ListItem::new(Line::from(spans))
@@ -3497,32 +3511,44 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         .constraints([Constraint::Length(1), Constraint::Min(1)])
         .split(inner);
 
-    let inner_w = inner.width as usize;
+    let usable_w = (inner.width as usize).saturating_sub(2);
     let c = &app.hist.columns;
 
-    let show_ts = c.timestamp && inner_w >= 40;
-    let ts_full = show_ts && inner_w >= 72;
-    let ts_w = if ts_full { 17 } else if show_ts { 11 } else { 0 };
-    let show_src = c.source && inner_w >= 32;
-    let src_w = if show_src { 4 } else { 0 };
-    let show_act = c.action && inner_w >= 38;
-    let act_w = if show_act { 12 } else { 0 };
-    let show_origin = c.origin && inner_w >= 96;
-    let origin_w = if show_origin { 13 } else { 0 };
-    let show_ver = c.version && inner_w >= 54;
+    let show_ts = c.timestamp && usable_w >= 42;
+    let ts_full = show_ts && usable_w >= 76;
+    let ts_w = if ts_full { 16 } else if show_ts { 10 } else { 0 };
+    let show_src = c.source && usable_w >= 34;
+    let src_w = if show_src { 3 } else { 0 };
+    let show_act = c.action && usable_w >= 44;
+    let act_w = if show_act { 11 } else { 0 };
+    let show_origin = c.origin && usable_w >= 100;
+    let origin_w = if show_origin { 12 } else { 0 };
+    let show_ver = c.version && usable_w >= 58;
 
-    let fixed = ts_w + src_w + act_w + origin_w;
-    let flex = inner_w.saturating_sub(fixed);
+    let mut fixed = 0usize;
+    if show_ts {
+        fixed += ts_w + COL_GAP_W;
+    }
+    if show_src {
+        fixed += src_w + COL_GAP_W;
+    }
+    if show_act {
+        fixed += act_w + COL_GAP_W;
+    }
+    if show_origin {
+        fixed += COL_GAP_W + origin_w;
+    }
+    let flex = usable_w.saturating_sub(fixed);
     let (name_w, ver_w) = if show_ver {
-        let nw = (flex / 2).clamp(14, 26);
-        let vw = flex.saturating_sub(nw + 1).max(8);
+        let nw = (flex * 45 / 100).clamp(16, 28);
+        let vw = flex.saturating_sub(nw + COL_GAP_W).max(10);
         (nw, vw)
     } else {
         (flex.max(12), 0)
     };
 
-    // Header Row
-    let mut hdr = Vec::new();
+    // Header Row (1 char left inset + consistent 2-space column gutters)
+    let mut hdr = vec![Span::raw(" ")];
     let hdr_style = |sorted: bool| {
         Style::default()
             .fg(if sorted { Color::Cyan } else { Color::DarkGray })
@@ -3535,16 +3561,18 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         } else {
             "TIMESTAMP".to_string()
         };
-        hdr.push(Span::styled(format!("{:<w$}", truncate(&t, ts_w), w = ts_w), hdr_style(s)));
+        hdr.push(Span::styled(format_cell(&t, ts_w, false), hdr_style(s)));
+        hdr.push(Span::raw(COL_GAP));
     }
     if show_src {
         let s = app.hist.sort_by == EventSortBy::Source;
         let t = if s {
-            format!("SRC{}", app.hist.sort_dir.arrow())
+            format!("SR{}", app.hist.sort_dir.arrow())
         } else {
             "SRC".to_string()
         };
-        hdr.push(Span::styled(format!("{:<w$}", t, w = src_w), hdr_style(s)));
+        hdr.push(Span::styled(format_cell(&t, src_w, false), hdr_style(s)));
+        hdr.push(Span::raw(COL_GAP));
     }
     if show_act {
         let s = app.hist.sort_by == EventSortBy::Action;
@@ -3553,7 +3581,8 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         } else {
             "ACTION".to_string()
         };
-        hdr.push(Span::styled(format!("{:<w$}", truncate(&t, act_w), w = act_w), hdr_style(s)));
+        hdr.push(Span::styled(format_cell(&t, act_w, false), hdr_style(s)));
+        hdr.push(Span::raw(COL_GAP));
     }
     {
         let s = app.hist.sort_by == EventSortBy::Software;
@@ -3562,20 +3591,19 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         } else {
             "SOFTWARE".to_string()
         };
-        hdr.push(Span::styled(
-            format!("{:<w$}", truncate(&t, name_w), w = name_w),
-            hdr_style(s),
-        ));
+        hdr.push(Span::styled(format_cell(&t, name_w, false), hdr_style(s)));
     }
     if show_ver {
+        hdr.push(Span::raw(COL_GAP));
         hdr.push(Span::styled(
-            format!(" {:<w$}", truncate("VERSION CHANGE", ver_w), w = ver_w),
+            format_cell("VERSION CHANGE", ver_w, false),
             hdr_style(false),
         ));
     }
     if show_origin {
+        hdr.push(Span::raw(COL_GAP));
         hdr.push(Span::styled(
-            format!(" {:<w$}", "ORIGIN", w = origin_w.saturating_sub(1)),
+            format_cell("ORIGIN", origin_w, true),
             hdr_style(false),
         ));
     }
@@ -3587,7 +3615,7 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         .events
         .iter()
         .map(|ev| {
-            let mut spans = Vec::new();
+            let mut spans = vec![Span::raw(" ")];
             if show_ts {
                 let ts = if ts_full {
                     format_ts(Some(ev.timestamp))
@@ -3595,40 +3623,41 @@ fn draw_history_view(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                     format_ts_date(Some(ev.timestamp))
                 };
                 spans.push(Span::styled(
-                    format!("{:<w$}", ts, w = ts_w),
+                    format_cell(&ts, ts_w, false),
                     Style::default().fg(Color::DarkGray),
                 ));
+                spans.push(Span::raw(COL_GAP));
             }
             if show_src {
                 spans.push(Span::styled(
-                    format!("{:<w$}", ev.source.badge(), w = src_w),
+                    format_cell(ev.source.badge(), src_w, false),
                     Style::default().fg(source_color(ev.source)),
                 ));
+                spans.push(Span::raw(COL_GAP));
             }
             if show_act {
                 spans.push(Span::styled(
-                    format!("{:<w$}", ev.event_type.as_str(), w = act_w),
+                    format_cell(ev.event_type.as_str(), act_w, false),
                     Style::default().fg(event_color(ev.event_type)),
                 ));
+                spans.push(Span::raw(COL_GAP));
             }
             spans.push(Span::styled(
-                format!("{:<w$}", truncate(&ev.software_name, name_w), w = name_w),
+                format_cell(&ev.software_name, name_w, false),
                 Style::default().fg(Color::White),
             ));
             if show_ver {
                 let ver = format_version_delta(ev);
+                spans.push(Span::raw(COL_GAP));
                 spans.push(Span::styled(
-                    format!(" {:<w$}", truncate(&ver, ver_w), w = ver_w),
+                    format_cell(&ver, ver_w, false),
                     Style::default().fg(Color::Gray),
                 ));
             }
             if show_origin {
+                spans.push(Span::raw(COL_GAP));
                 spans.push(Span::styled(
-                    format!(
-                        " {:<w$}",
-                        truncate(ev.source_detail.as_deref().unwrap_or(""), origin_w.saturating_sub(1)),
-                        w = origin_w.saturating_sub(1)
-                    ),
+                    format_cell(ev.source_detail.as_deref().unwrap_or(""), origin_w, true),
                     Style::default().fg(Color::DarkGray),
                 ));
             }
@@ -4526,5 +4555,43 @@ mod tests {
         assert!(app2.sw.inspector_visible);
         assert_eq!(app2.sw.inspector_dock, InspectorDock::Bottom);
         assert_eq!(app2.sw.inspector_pct, 45);
+    }
+
+    #[test]
+    fn column_layout_respects_bounds_and_exact_cell_widths() {
+        assert_eq!(format_cell("zed", 10, false), "zed       ");
+        assert_eq!(format_cell("5M21D", 7, true), "  5M21D");
+        assert_eq!(format_cell("very-long-package-name", 10, false).chars().count(), 10);
+
+        let all_on = SoftwareColumns {
+            source: true,
+            version: true,
+            description: true,
+            age: true,
+            opens: true,
+            last_used: true,
+            runtime: true,
+            installed: true,
+            updated: true,
+            size: true,
+            category: true,
+        };
+
+        for inner_w in [36usize, 50, 72, 95, 120, 160] {
+            for max_indent in [0usize, 2] {
+                let lay = compute_software_layout(&all_on, inner_w, max_indent);
+                let mut total = max_indent + 2 + lay.name_w;
+                if lay.show_source {
+                    total += 3 + COL_GAP_W;
+                }
+                for (_, w) in &lay.right_cols {
+                    total += COL_GAP_W + *w;
+                }
+                assert!(
+                    total <= inner_w,
+                    "overflow at inner_w={inner_w}, indent={max_indent}: total={total}"
+                );
+            }
+        }
     }
 }
