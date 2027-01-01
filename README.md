@@ -4,7 +4,7 @@ Keep track of everything installed on your Linux machine.
 
 `pkgtrail` tracks your software history, dependencies, stored data, and app usage in a single local SQLite database. It is inspired by how declarative systems like NixOS always know what is installed and why, brought to regular Linux distros (Arch, Debian/Ubuntu, Fedora, etc.) without changing how you install software.
 
-[![Version](https://img.shields.io/badge/version-v0.4.0-cyan)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-v0.4.1-cyan)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org)
 

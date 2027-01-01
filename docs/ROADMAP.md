@@ -4,12 +4,12 @@ This file tracks what is done, current distro coverage, and what is planned next
 
 ## Current Release
 
-- **Version**: `v0.4.0`
+- **Version**: `v0.4.1`
 - **Tested distros**: Arch Linux (`x86_64`) live; Debian/Ubuntu and Fedora backends covered by fixture tests
 - **Storage**: SQLite (WAL mode)
 - **Components**: CLI, Ratatui TUI, pluggable backends, user-space daemon, shell and pacman hooks
 
-## Done (`v0.1.0` to `v0.4.0`)
+## Done (`v0.1.0` to `v0.4.1`)
 
 - [x] **Core ledger and schema (`src/db.rs`, `src/model.rs`)**
   - [x] Unified `software` inventory across package managers and portable apps
@@ -69,7 +69,7 @@ This file tracks what is done, current distro coverage, and what is planned next
 - [ ] **Size growth tracking (`pkgtrail growth`)**: Track package disk size changes across upgrades over time.
 - [ ] **Packaging**: AUR `PKGBUILD` (`pkgtrail` / `pkgtrail-git`), `.deb`, and `.rpm` packages.
 
-## Known Limitations (`v0.4.0`)
+## Known Limitations (`v0.4.1`)
 
 1. **Rotated logs**: Backfill reads `/var/log/pacman.log` and `/var/log/dpkg.log` directly (not compressed `.gz` archives). Once synced, `pkgtrail` keeps all history permanently in SQLite even if system logs rotate later.
 2. **Live multi-distro verification**: Debian/Ubuntu and Fedora backends are tested via unit fixtures, and will gain full container-based integration tests in `v0.5.0`.
