@@ -70,9 +70,9 @@ impl GroupMode {
     fn label(self) -> &'static str {
         match self {
             GroupMode::Category => "Category",
-            GroupMode::Family => "Family (alsa-*, etc.)",
+            GroupMode::Family => "Family",
             GroupMode::Source => "Source",
-            GroupMode::Flat => "Flat (No groups)",
+            GroupMode::Flat => "Flat",
         }
     }
 
@@ -1028,26 +1028,10 @@ impl<'a> AppState<'a> {
                 }
             }
             GroupMode::Family => {
-                let mut counts: HashMap<String, usize> = HashMap::new();
-                for rec in &self.sw.software {
-                    if let Some(prefix) = extract_family_prefix(&rec.name) {
-                        *counts.entry(prefix).or_insert(0) += 1;
-                    }
-                }
-                let mut families: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-                let mut standalone: Vec<usize> = Vec::new();
-                for (idx, rec) in self.sw.software.iter().enumerate() {
-                    if let Some(prefix) = extract_family_prefix(&rec.name) {
-                        if counts.get(&prefix).copied().unwrap_or(0) >= 2 {
-                            families.entry(prefix).or_default().push(idx);
-                            continue;
-                        }
-                    }
-                    standalone.push(idx);
-                }
+                let (families, standalone) = group_software_by_family(&self.sw.software);
 
-                for (prefix, indices) in families {
-                    let key = format!("fam:{}", prefix);
+                for (family, indices) in families {
+                    let key = format!("fam:{}", family);
                     let collapsed = !searching && self.sw.collapsed_groups.contains(&key);
                     let total_size: i64 = indices
                         .iter()
@@ -1059,7 +1043,7 @@ impl<'a> AppState<'a> {
                         .count();
                     rows.push(TreeRow::Group {
                         key,
-                        label: format!("{}-*", prefix),
+                        label: family,
                         count: indices.len(),
                         explicit_count,
                         total_size,
@@ -1461,16 +1445,9 @@ impl<'a> AppState<'a> {
                 }
             }
             if self.sw.group_mode == GroupMode::Family {
-                let mut counts: HashMap<String, usize> = HashMap::new();
-                for rec in &self.sw.software {
-                    if let Some(p) = extract_family_prefix(&rec.name) {
-                        *counts.entry(p).or_insert(0) += 1;
-                    }
-                }
-                for (p, c) in counts {
-                    if c >= 2 {
-                        self.sw.collapsed_groups.insert(format!("fam:{}", p));
-                    }
+                let (families, _) = group_software_by_family(&self.sw.software);
+                for family in families.keys() {
+                    self.sw.collapsed_groups.insert(format!("fam:{}", family));
                 }
                 self.sw
                     .collapsed_groups
@@ -4462,7 +4439,7 @@ mod tests {
             app.sw
                 .tree_rows
                 .iter()
-                .any(|r| matches!(r, TreeRow::Group { label, .. } if label == "alsa-*"))
+                .any(|r| matches!(r, TreeRow::Group { label, .. } if label == "alsa"))
         );
 
         // RemoveConfirm modal rendering

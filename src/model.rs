@@ -405,24 +405,118 @@ pub fn classify_category(
     }
 }
 
-/// Derives a package family prefix for collapsing sibling packages (e.g. `alsa-firmware` -> `alsa`).
+/// Extracts the normalized base family key for a single software name.
+/// Handles reverse-DNS namespaces (including names with hyphens like `ai.storyteller.artcraft-launcher`),
+/// base packages paired with hyphenated siblings (`linux` + `linux-firmware`, `git` + `git-lfs`),
+/// `lib32-` multilib prefixes, and versioned toolkit roots (`gtk3`/`gtk4`, `qt5`/`qt6`, `gstreamer`).
 pub fn extract_family_prefix(name: &str) -> Option<String> {
-    let lower = name.to_ascii_lowercase();
-    // Skip reverse-DNS names like org.mozilla.firefox or ai.storyteller.*
-    if lower.contains('.') && !lower.contains('-') {
-        return lower.split('.').take(2).collect::<Vec<_>>().join(".").into();
-    }
-    let parts: Vec<&str> = lower.split('-').collect();
-    if parts.len() < 2 {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
         return None;
     }
-    // Group lib32-alsa-lib under `lib32`, python-numpy under `python`, alsa-utils under `alsa`
-    let first = parts[0];
-    if first.len() >= 2 {
-        Some(first.to_string())
-    } else {
-        None
+
+    // 1. Reverse-DNS identifiers (e.g. `ai.storyteller.artcraft-launcher`, `org.mozilla.firefox`)
+    let dot_parts: Vec<&str> = lower.split('.').collect();
+    if dot_parts.len() >= 3
+        && dot_parts[0].len() >= 2
+        && dot_parts[0].chars().all(|c| c.is_ascii_alphabetic())
+        && dot_parts[1].len() >= 2
+        && dot_parts[1]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Some(format!("{}.{}", dot_parts[0], dot_parts[1]));
     }
+
+    // 2. First hyphen-delimited token (also works for single-word base packages like `linux`, `git`, `cups`)
+    let first = lower.split('-').next().unwrap_or(&lower);
+    if first.len() < 2 {
+        return None;
+    }
+
+    // 3. Normalize common toolkit/subsystem aliases so siblings always land together
+    let normalized = match first {
+        "gstreamer" | "gst" => "gst",
+        "gtk2" | "gtk3" | "gtk4" | "gtkmm" | "gtkmm3" | "gtk" => "gtk",
+        "qt5" | "qt6" | "qt" => "qt",
+        "kf5" | "kf6" => "kde-frameworks",
+        "fuse2" | "fuse3" | "fuse" => "fuse",
+        "python2" | "python3" | "python" => "python",
+        "perl" => "perl",
+        "ruby" => "ruby",
+        other => other,
+    };
+
+    Some(normalized.to_string())
+}
+
+/// Groups software indices into coherent collapsible families using a 2-pass algorithm:
+/// - Pass 1 counts base family keys across all items (so `linux` pairs with `linux-firmware`,
+///   `git` with `git-lfs`, `ai.storyteller.artcraft-launcher` with `ai.storyteller.cadcraft`, etc.).
+/// - Pass 2 absorbs `lib32-<family>-*` items into `<family>` when that family exists (e.g.
+///   `lib32-nvidia-580xx-utils` joins `nvidia`, `lib32-alsa-lib` joins `alsa`), keeping leftover
+///   `lib32-*` packages together under `lib32`.
+/// Returns `(families_with_2_or_more, standalone_indices)`.
+pub fn group_software_by_family(
+    records: &[SoftwareRecord],
+) -> (std::collections::BTreeMap<String, Vec<usize>>, Vec<usize>) {
+    use std::collections::{BTreeMap, HashMap};
+
+    // Pass 1: compute initial candidate keys (for `lib32-foo-*`, inspect `foo` separately)
+    let mut non_lib32_counts: HashMap<String, usize> = HashMap::new();
+    let mut raw_keys: Vec<Option<String>> = Vec::with_capacity(records.len());
+
+    for rec in records {
+        let lower = rec.name.trim().to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("lib32-") {
+            // Defer lib32 decision to Pass 2
+            let sub = extract_family_prefix(rest);
+            raw_keys.push(sub.map(|s| format!("__lib32__:{s}")));
+        } else {
+            let key = extract_family_prefix(&lower);
+            if let Some(ref k) = key {
+                *non_lib32_counts.entry(k.clone()).or_insert(0) += 1;
+            }
+            raw_keys.push(key);
+        }
+    }
+
+    // Pass 2: resolve `lib32-*` into existing sibling family if present, else `lib32`
+    let mut final_keys: Vec<Option<String>> = Vec::with_capacity(records.len());
+    let mut total_counts: HashMap<String, usize> = HashMap::new();
+
+    for key_opt in raw_keys {
+        let resolved = match key_opt {
+            Some(ref k) if k.starts_with("__lib32__:") => {
+                let sub = &k["__lib32__:".len()..];
+                if non_lib32_counts.get(sub).copied().unwrap_or(0) >= 1 {
+                    Some(sub.to_string())
+                } else {
+                    Some("lib32".to_string())
+                }
+            }
+            other => other,
+        };
+        if let Some(ref k) = resolved {
+            *total_counts.entry(k.clone()).or_insert(0) += 1;
+        }
+        final_keys.push(resolved);
+    }
+
+    let mut families: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut standalone: Vec<usize> = Vec::new();
+
+    for (idx, key_opt) in final_keys.into_iter().enumerate() {
+        if let Some(key) = key_opt {
+            if total_counts.get(&key).copied().unwrap_or(0) >= 2 {
+                families.entry(key).or_default().push(idx);
+                continue;
+            }
+        }
+        standalone.push(idx);
+    }
+
+    (families, standalone)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -663,5 +757,67 @@ mod tests {
         assert_eq!(format_age(Some(now - 365 * day), now), "1Y");
         assert_eq!(format_age(Some(now - (365 + 12) * day), now), "1Y 12D");
         assert_eq!(format_age(Some(now - (365 + 125) * day), now), "1Y 4M");
+    }
+
+    fn dummy_rec(id: &str, name: &str, src: SourceKind) -> SoftwareRecord {
+        SoftwareRecord {
+            id: id.to_string(),
+            name: name.to_string(),
+            source: src,
+            category: Category::Other,
+            status: SoftwareStatus::Installed,
+            install_reason: InstallReason::Explicit,
+            current_version: None,
+            description: None,
+            url: None,
+            size_bytes: None,
+            install_path: None,
+            content_hash: None,
+            first_installed_at: None,
+            last_updated_at: None,
+            removed_at: None,
+            last_seen_at: 0,
+            open_count: 0,
+            last_used_at: None,
+            total_runtime_secs: 0,
+            notes: None,
+        }
+    }
+
+    #[test]
+    fn groups_families_consistently_across_base_reverse_dns_lib32_and_toolkits() {
+        let recs = vec![
+            dummy_rec("aur:ai.storyteller.artcraft-launcher", "ai.storyteller.artcraft-launcher", SourceKind::Aur),
+            dummy_rec("aur:ai.storyteller.cadcraft", "ai.storyteller.cadcraft", SourceKind::Aur),
+            dummy_rec("aur:ai.storyteller.craft-anything", "ai.storyteller.craft-anything", SourceKind::Aur),
+            dummy_rec("pacman:linux", "linux", SourceKind::Pacman),
+            dummy_rec("pacman:linux-firmware", "linux-firmware", SourceKind::Pacman),
+            dummy_rec("pacman:git", "git", SourceKind::Pacman),
+            dummy_rec("pacman:git-lfs", "git-lfs", SourceKind::Pacman),
+            dummy_rec("pacman:alsa-utils", "alsa-utils", SourceKind::Pacman),
+            dummy_rec("pacman:lib32-alsa-lib", "lib32-alsa-lib", SourceKind::Pacman),
+            dummy_rec("aur:nvidia-580xx-dkms", "nvidia-580xx-dkms", SourceKind::Aur),
+            dummy_rec("aur:lib32-nvidia-580xx-utils", "lib32-nvidia-580xx-utils", SourceKind::Aur),
+            dummy_rec("pacman:gstreamer", "gstreamer", SourceKind::Pacman),
+            dummy_rec("pacman:gst-plugins-good", "gst-plugins-good", SourceKind::Pacman),
+            dummy_rec("pacman:gtk3", "gtk3", SourceKind::Pacman),
+            dummy_rec("pacman:gtk4", "gtk4", SourceKind::Pacman),
+            dummy_rec("pacman:gtk-layer-shell", "gtk-layer-shell", SourceKind::Pacman),
+            dummy_rec("pacman:croc", "croc", SourceKind::Pacman),
+            dummy_rec("portable:croc", "croc", SourceKind::Portable),
+            dummy_rec("pacman:firefox", "firefox", SourceKind::Pacman),
+        ];
+
+        let (families, standalone) = group_software_by_family(&recs);
+        assert_eq!(families.get("ai.storyteller").map(|v| v.len()), Some(3));
+        assert_eq!(families.get("linux").map(|v| v.len()), Some(2));
+        assert_eq!(families.get("git").map(|v| v.len()), Some(2));
+        assert_eq!(families.get("alsa").map(|v| v.len()), Some(2));
+        assert_eq!(families.get("nvidia").map(|v| v.len()), Some(2));
+        assert_eq!(families.get("gst").map(|v| v.len()), Some(2));
+        assert_eq!(families.get("gtk").map(|v| v.len()), Some(3));
+        assert_eq!(families.get("croc").map(|v| v.len()), Some(2));
+        assert_eq!(standalone.len(), 1);
+        assert_eq!(recs[standalone[0]].name, "firefox");
     }
 }
