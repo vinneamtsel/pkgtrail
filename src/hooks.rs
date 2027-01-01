@@ -1,9 +1,12 @@
 use crate::config::Config;
 use crate::db::Database;
-use anyhow::{Result, bail};
+use crate::service;
+use anyhow::{Context, Result, bail};
 use chrono::Utc;
 use std::collections::HashSet;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const SHELL_BUILTINS: &[&str] = &[
     ".", "alias", "bg", "bind", "break", "builtin", "cd", "command", "continue", "declare",
@@ -13,15 +16,20 @@ const SHELL_BUILTINS: &[&str] = &[
     "ulimit", "umask", "unalias", "unset", "wait", "which",
 ];
 
+const HOOK_START_MARKER: &str = "# >>> pkgtrail hook >>>";
+const HOOK_END_MARKER: &str = "# <<< pkgtrail hook <<<";
+pub const PACMAN_HOOK_PATH: &str = "/etc/pacman.d/hooks/pkgtrail.hook";
+
 /// Extracts the actual executable token from a raw command string typed in a shell.
 /// Skips leading env assignments (`FOO=1`) and common wrappers (`sudo`, `doas`, `env`, `time`, `nohup`).
 pub fn extract_command_token(raw_cmd: &str) -> Option<String> {
-    let wrappers = ["sudo", "doas", "env", "time", "nohup", "nice", "ionice", "exec", "command"];
+    let wrappers = [
+        "sudo", "doas", "env", "time", "nohup", "nice", "ionice", "exec", "command",
+    ];
     for token in raw_cmd.split_whitespace() {
         if token.is_empty() {
             continue;
         }
-        // Skip leading flags (e.g. `sudo -E`) or environment assignments (`RUST_LOG=info`)
         if token.starts_with('-') {
             continue;
         }
@@ -31,7 +39,6 @@ pub fn extract_command_token(raw_cmd: &str) -> Option<String> {
         if wrappers.contains(&token) {
             continue;
         }
-        // Stop at shell control operators
         if matches!(token, "|" | "||" | "&&" | ";" | "&") {
             return None;
         }
@@ -130,10 +137,7 @@ pub fn render_pacman_hook() -> String {
     let user = std::env::var("USER").unwrap_or_else(|_| "YOUR_USER".to_string());
 
     format!(
-        r#"# Save to /etc/pacman.d/hooks/pkgtrail.hook:
-#   pkgtrail hook pacman | sudo tee /etc/pacman.d/hooks/pkgtrail.hook >/dev/null
-
-[Trigger]
+        r#"[Trigger]
 Operation = Install
 Operation = Upgrade
 Operation = Remove
@@ -146,6 +150,172 @@ When = PostTransaction
 Exec = /usr/bin/su - {user} -c "{exe} sync >/dev/null 2>&1"
 "#
     )
+}
+
+pub fn shell_rc_path(shell: &str) -> Result<PathBuf> {
+    let home = dirs::home_dir().context("could not resolve home directory")?;
+    match shell.trim().to_ascii_lowercase().as_str() {
+        "zsh" => Ok(home.join(".zshrc")),
+        "bash" => Ok(home.join(".bashrc")),
+        "fish" => Ok(home.join(".config/fish/config.fish")),
+        other => bail!("unsupported shell '{}': expected zsh, bash, or fish", other),
+    }
+}
+
+fn fenced_shell_snippet(shell: &str) -> Result<String> {
+    let line = match shell.trim().to_ascii_lowercase().as_str() {
+        "zsh" => r#"eval "$(pkgtrail hook init zsh)""#,
+        "bash" => r#"eval "$(pkgtrail hook init bash)""#,
+        "fish" => "pkgtrail hook init fish | source",
+        other => bail!("unsupported shell '{}': expected zsh, bash, or fish", other),
+    };
+    Ok(format!("{HOOK_START_MARKER}\n{line}\n{HOOK_END_MARKER}\n"))
+}
+
+/// Inserts a cleanly fenced hook block into an RC file (idempotent).
+pub fn insert_fenced_block(content: &str, block: &str) -> String {
+    let cleaned = remove_fenced_block(content);
+    if cleaned.is_empty() {
+        block.to_string()
+    } else if cleaned.ends_with('\n') {
+        format!("{cleaned}\n{block}")
+    } else {
+        format!("{cleaned}\n\n{block}")
+    }
+}
+
+/// Removes the fenced pkgtrail hook block (or a manual `pkgtrail hook init` line) cleanly.
+pub fn remove_fenced_block(content: &str) -> String {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in content.lines() {
+        if line.trim() == HOOK_START_MARKER {
+            inside = true;
+            continue;
+        }
+        if inside {
+            if line.trim() == HOOK_END_MARKER {
+                inside = false;
+            }
+            continue;
+        }
+        // Also strip manually pasted `pkgtrail hook init ...` lines cleanly
+        if line.contains("pkgtrail hook init ") {
+            continue;
+        }
+        out.push(line);
+    }
+    let mut joined = out.join("\n");
+    while joined.ends_with("\n\n\n") {
+        joined.pop();
+    }
+    if !joined.is_empty() && !joined.ends_with('\n') {
+        joined.push('\n');
+    }
+    joined
+}
+
+pub fn has_shell_hook(rc_path: &Path) -> bool {
+    let Ok(content) = fs::read_to_string(rc_path) else {
+        return false;
+    };
+    content.contains(HOOK_START_MARKER) || content.contains("pkgtrail hook init ")
+}
+
+pub fn install_shell_hook(shell: &str) -> Result<PathBuf> {
+    let rc_path = shell_rc_path(shell)?;
+    if let Some(parent) = rc_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let existing = fs::read_to_string(&rc_path).unwrap_or_default();
+    let snippet = fenced_shell_snippet(shell)?;
+    let updated = insert_fenced_block(&existing, &snippet);
+    fs::write(&rc_path, updated)
+        .with_context(|| format!("failed to update {}", rc_path.display()))?;
+    Ok(rc_path)
+}
+
+pub fn uninstall_shell_hook(shell: &str) -> Result<(PathBuf, bool)> {
+    let rc_path = shell_rc_path(shell)?;
+    if !rc_path.is_file() {
+        return Ok((rc_path, false));
+    }
+    let existing = fs::read_to_string(&rc_path)?;
+    if !has_shell_hook(&rc_path) {
+        return Ok((rc_path, false));
+    }
+    let updated = remove_fenced_block(&existing);
+    fs::write(&rc_path, updated)
+        .with_context(|| format!("failed to update {}", rc_path.display()))?;
+    Ok((rc_path, true))
+}
+
+pub fn install_pacman_hook() -> Result<PathBuf> {
+    let target = PathBuf::from(PACMAN_HOOK_PATH);
+    let content = render_pacman_hook();
+    // Write to a temporary file and install with sudo into /etc/pacman.d/hooks/
+    let tmp_path = std::env::temp_dir().join(format!("pkgtrail-hook-{}.tmp", std::process::id()));
+    fs::write(&tmp_path, content)?;
+    let status = Command::new("sudo")
+        .args(["install", "-Dm644"])
+        .arg(&tmp_path)
+        .arg(&target)
+        .status()
+        .context("failed to run sudo install for pacman hook")?;
+    let _ = fs::remove_file(&tmp_path);
+    if !status.success() {
+        bail!("failed to install pacman hook at {}", target.display());
+    }
+    Ok(target)
+}
+
+pub fn uninstall_pacman_hook() -> Result<bool> {
+    let target = Path::new(PACMAN_HOOK_PATH);
+    if !target.exists() {
+        return Ok(false);
+    }
+    let status = Command::new("sudo")
+        .args(["rm", "-f", PACMAN_HOOK_PATH])
+        .status()
+        .context("failed to run sudo rm for pacman hook")?;
+    if !status.success() {
+        bail!("failed to remove {}", PACMAN_HOOK_PATH);
+    }
+    Ok(true)
+}
+
+pub struct IntegrationStatus {
+    pub daemon_installed: bool,
+    pub daemon_active: bool,
+    pub pacman_hook_installed: bool,
+    pub shell_hooks: Vec<(String, PathBuf, bool)>,
+}
+
+pub fn check_integration_status() -> IntegrationStatus {
+    let unit = service::unit_path();
+    let daemon_installed = unit.is_file();
+    let daemon_active = Command::new("systemctl")
+        .args(["--user", "is-active", "--quiet", "pkgtrail.service"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+
+    let pacman_hook_installed = Path::new(PACMAN_HOOK_PATH).is_file();
+
+    let mut shell_hooks = Vec::new();
+    for sh in ["zsh", "bash", "fish"] {
+        if let Ok(p) = shell_rc_path(sh) {
+            let active = has_shell_hook(&p);
+            shell_hooks.push((sh.to_string(), p, active));
+        }
+    }
+
+    IntegrationStatus {
+        daemon_installed,
+        daemon_active,
+        pacman_hook_installed,
+        shell_hooks,
+    }
 }
 
 #[cfg(test)]
@@ -182,12 +352,31 @@ mod tests {
         let hit = record_cli_exec(&mut db, &cfg, "rg TODO src/").unwrap();
         assert_eq!(hit.as_deref(), Some("pacman:ripgrep"));
 
-        // Builtin is ignored
         let skip = record_cli_exec(&mut db, &cfg, "cd /tmp").unwrap();
         assert_eq!(skip, None);
 
         let rec = db.find_software("ripgrep").unwrap().pop().unwrap();
         assert_eq!(rec.open_count, 1);
         assert!(rec.last_used_at.is_some());
+    }
+
+    #[test]
+    fn fenced_shell_hook_insert_and_remove_preserves_user_rc() {
+        let orig = "export EDITOR=nvim\nalias ll='ls -la'\n";
+        let snippet = fenced_shell_snippet("zsh").unwrap();
+        let added = insert_fenced_block(orig, &snippet);
+        assert!(added.contains(HOOK_START_MARKER));
+        assert!(added.contains("export EDITOR=nvim"));
+
+        // Idempotent re-insert doesn't duplicate
+        let added_again = insert_fenced_block(&added, &snippet);
+        assert_eq!(added_again.matches(HOOK_START_MARKER).count(), 1);
+
+        // Removing restores original content cleanly
+        let removed = remove_fenced_block(&added_again);
+        assert!(!removed.contains(HOOK_START_MARKER));
+        assert!(!removed.contains("pkgtrail hook init"));
+        assert!(removed.contains("export EDITOR=nvim"));
+        assert!(removed.contains("alias ll='ls -la'"));
     }
 }

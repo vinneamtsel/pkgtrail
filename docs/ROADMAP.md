@@ -29,8 +29,9 @@ This file tracks what is done, current distro coverage, and what is planned next
   - [x] Safe source-aware removal: `sudo pacman -Rns`, `paru`/`yay -Rns` (keeps shared deps intact), `flatpak uninstall`, `apt autoremove --purge`, `dnf remove`, and direct file delete for portables
   - [x] Interactive stored data cleanup checklist with safety guards against protected `$HOME`, XDG, and system paths
   - [x] Leftover data detector (`pkgtrail leftovers [--clean]`) for orphaned folders left behind by removed software
-  - [x] Shell preexec hooks (`pkgtrail hook init zsh|bash|fish`) + fast `record-exec` for sub-second CLI tracking
-  - [x] Pacman ALPM hook generator (`pkgtrail hook pacman`)
+  - [x] Hook & integration manager (`pkgtrail hook status|install|uninstall`, including `uninstall all` to cleanly remove every hook and the daemon)
+  - [x] Shell preexec hooks (`pkgtrail hook install zsh|bash|fish`) + fast `record-exec` for sub-second CLI tracking
+  - [x] Pacman ALPM hook installer (`pkgtrail hook install pacman`)
   - [x] Full CLI suite with `--json` and `--db`
 - [x] **User-space daemon (`src/daemon.rs`, `src/service.rs`)**
   - [x] Zero-root `/proc` process monitor with multi-process session deduplication

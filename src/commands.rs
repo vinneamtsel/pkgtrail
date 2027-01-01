@@ -807,6 +807,109 @@ pub fn cmd_leftovers(db: &Database, clean: bool, yes: bool, json: bool) -> Resul
 
 pub fn cmd_hook(action: HookAction) -> Result<()> {
     match action {
+        HookAction::Status => {
+            let st = hooks::check_integration_status();
+            println!("pkgtrail background integrations:");
+            let daemon_lbl = if st.daemon_active {
+                "installed & running"
+            } else if st.daemon_installed {
+                "installed (stopped)"
+            } else {
+                "not installed"
+            };
+            println!(
+                "  User daemon   : {} ({})",
+                daemon_lbl,
+                service::unit_path().display()
+            );
+            println!(
+                "  Pacman hook   : {} ({})",
+                if st.pacman_hook_installed {
+                    "installed"
+                } else {
+                    "not installed"
+                },
+                hooks::PACMAN_HOOK_PATH
+            );
+            for (sh, path, active) in &st.shell_hooks {
+                println!(
+                    "  Shell ({:<4})  : {} ({})",
+                    sh,
+                    if *active { "installed" } else { "not installed" },
+                    path.display()
+                );
+            }
+            println!("\nTip: run `pkgtrail hook uninstall all` to disable and remove every hook and the daemon.");
+        }
+        HookAction::Install { target } => match target.trim().to_ascii_lowercase().as_str() {
+            "zsh" | "bash" | "fish" => {
+                let path = hooks::install_shell_hook(&target)?;
+                println!(
+                    "Installed {} hook in {}. Restart your shell or source it to activate.",
+                    target,
+                    path.display()
+                );
+            }
+            "pacman" => {
+                let path = hooks::install_pacman_hook()?;
+                println!("Installed pacman ALPM hook at {}.", path.display());
+            }
+            other => bail!("unknown target '{}': expected zsh, bash, fish, or pacman", other),
+        },
+        HookAction::Uninstall { target } => match target.trim().to_ascii_lowercase().as_str() {
+            "zsh" | "bash" | "fish" => {
+                let (path, removed) = hooks::uninstall_shell_hook(&target)?;
+                if removed {
+                    println!(
+                        "Removed {} hook from {}. Restart your shell for changes to take effect.",
+                        target,
+                        path.display()
+                    );
+                } else {
+                    println!("No {} hook found in {}.", target, path.display());
+                }
+            }
+            "pacman" => {
+                if hooks::uninstall_pacman_hook()? {
+                    println!("Removed pacman hook at {}.", hooks::PACMAN_HOOK_PATH);
+                } else {
+                    println!("Pacman hook is not installed.");
+                }
+            }
+            "daemon" | "service" => {
+                service::uninstall_service()?;
+                println!("Stopped and removed pkgtrail user systemd daemon.");
+            }
+            "all" => {
+                let mut removed_any = false;
+                for sh in ["zsh", "bash", "fish"] {
+                    if let Ok((path, true)) = hooks::uninstall_shell_hook(sh) {
+                        println!("  Removed {} hook from {}", sh, path.display());
+                        removed_any = true;
+                    }
+                }
+                if hooks::uninstall_pacman_hook()? {
+                    println!("  Removed pacman hook at {}", hooks::PACMAN_HOOK_PATH);
+                    removed_any = true;
+                }
+                let unit = service::unit_path();
+                if unit.exists() {
+                    service::uninstall_service()?;
+                    println!("  Stopped and removed user daemon ({})", unit.display());
+                    removed_any = true;
+                }
+                if removed_any {
+                    println!("\nAll pkgtrail hooks and background services have been removed.");
+                    println!("You can still use `pkgtrail sync` manually anytime (0% background overhead).");
+                } else {
+                    println!("No pkgtrail hooks or background services were installed.");
+                }
+            }
+            other => bail!(
+                "unknown target '{}': expected zsh, bash, fish, pacman, daemon, or all",
+                other
+            ),
+        },
         HookAction::Init { shell } => {
             print!("{}", hooks::render_shell_hook(&shell)?);
         }

@@ -70,32 +70,33 @@ pkgtrail sync
 pkgtrail
 ```
 
-### 4. Enable usage tracking and hooks (optional)
+### 4. Choose how you want to sync (all background pieces are optional)
 
-User daemon for GUI apps, Flatpaks, AppImages, and live auto-sync (no root needed):
+`pkgtrail` works in 3 modes depending on how minimal you want your system to be:
 
-```bash
-pkgtrail service install
-pkgtrail service status
-```
+1. **100% manual (zero background processes, 0% idle CPU)**:
+   Skip hooks and the daemon completely. Just run `pkgtrail sync` (or press `r` inside the TUI) whenever you want to refresh. Because `pacman.log`, `dpkg.log`, `dnf` history, and `flatpak history` already log package events on their own, you still get full version history, dependencies, stored data, leftovers, snapshots, and safe removal. Only live app open counts require a tracker.
+2. **Event-driven hooks only (no polling loop, 0% idle CPU)**:
+   Install the pacman ALPM hook and/or shell hook so `pkgtrail` only runs when you actually install a package or run a CLI command:
+   ```bash
+   pkgtrail hook install pacman      # auto-sync after pacman transactions
+   pkgtrail hook install zsh         # or bash / fish (tracks fast CLI commands)
+   ```
+3. **Full live usage tracking (lightweight user daemon)**:
+   Polls your own user's processes in `/proc` every 5 seconds by default (`--interval` is configurable, typically ~10 MiB RAM and <0.1% CPU) to track GUI apps, AppImages, and Flatpaks:
+   ```bash
+   pkgtrail service install --interval 5000
+   pkgtrail service status
+   ```
 
-Track fast CLI commands (`rg`, `jq`, `fd`, `git`, etc.) in your shell:
-
-```bash
-# zsh (~/.zshrc)
-eval "$(pkgtrail hook init zsh)"
-
-# bash (~/.bashrc)
-eval "$(pkgtrail hook init bash)"
-
-# fish (~/.config/fish/config.fish)
-pkgtrail hook init fish | source
-```
-
-Auto-sync after every `pacman` transaction on Arch:
+Check or cleanly remove any integration anytime:
 
 ```bash
-pkgtrail hook pacman | sudo tee /etc/pacman.d/hooks/pkgtrail.hook >/dev/null
+pkgtrail hook status              # see what hooks or daemon are currently active
+pkgtrail hook uninstall zsh       # remove just the zsh hook
+pkgtrail hook uninstall pacman    # remove just the pacman hook
+pkgtrail service uninstall        # stop and remove just the background daemon
+pkgtrail hook uninstall all       # remove all hooks AND stop/remove the daemon
 ```
 
 ## Using the TUI
@@ -140,8 +141,10 @@ pkgtrail unused --days 30                    # Explicit apps not opened in 30+ d
 pkgtrail note ffmpeg "screen recording"      # Save a note explaining why you installed it
 pkgtrail remove <name>                       # Safe uninstall with optional data cleanup
 pkgtrail leftovers [--clean]                 # Find (or clean) data left by removed apps
-pkgtrail hook init zsh|bash|fish             # Print shell hook for fast CLI tracking
-pkgtrail hook pacman                         # Print pacman ALPM post-transaction hook
+pkgtrail hook status                         # Check daemon, pacman, and shell hooks
+pkgtrail hook install zsh|bash|fish|pacman   # Enable a specific hook
+pkgtrail hook uninstall <target|all>         # Remove a hook (or 'all' incl. daemon)
+pkgtrail service install|status|uninstall    # Manage the user systemd daemon
 pkgtrail snapshot "before-upgrade"           # Save a labeled snapshot
 pkgtrail diff                                # Diff snapshots or compare against current state
 pkgtrail export --format toml > apps.toml    # Export a manifest across all sources
@@ -164,7 +167,7 @@ watch_dirs = [
     "/home/you/.local/share/AppImage",
     "/usr/local/bin",
 ]
-poll_interval_ms = 1500
+poll_interval_ms = 5000
 ignore_binaries = ["pkgtrail", "sh", "bash", "zsh", "fish", "dash"]
 ```
 

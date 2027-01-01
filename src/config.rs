@@ -107,7 +107,7 @@ pub struct Config {
 }
 
 fn default_poll_interval_ms() -> u64 {
-    1500
+    5000
 }
 
 pub fn default_watch_dirs() -> Vec<PathBuf> {

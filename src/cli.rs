@@ -262,7 +262,7 @@ pub enum WatchDirAction {
 pub enum ServiceAction {
     /// Install and start ~/.config/systemd/user/pkgtrail.service
     Install {
-        #[arg(long, default_value_t = 1500)]
+        #[arg(long, default_value_t = 5000)]
         interval: u64,
     },
     /// Check status of the user systemd service
@@ -273,12 +273,24 @@ pub enum ServiceAction {
 
 #[derive(Debug, Subcommand)]
 pub enum HookAction {
-    /// Print shell preexec hook to track fast CLI commands (zsh, bash, or fish)
+    /// Show status of all background integrations (daemon, pacman hook, shell hooks)
+    Status,
+    /// Install a hook (zsh, bash, fish, or pacman)
+    Install {
+        /// Target to install: zsh, bash, fish, or pacman
+        target: String,
+    },
+    /// Remove a hook, or pass 'all' to remove every hook and stop/remove the daemon
+    Uninstall {
+        /// Target to remove: zsh, bash, fish, pacman, daemon, or all
+        target: String,
+    },
+    /// Print shell preexec hook script (for manual eval in zsh, bash, or fish)
     Init {
         /// Shell name: zsh, bash, or fish
         shell: String,
     },
-    /// Print an Arch Linux pacman ALPM hook to auto-sync after package transactions
+    /// Print an Arch Linux pacman ALPM hook template
     Pacman,
 }
 
