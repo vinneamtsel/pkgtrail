@@ -1,12 +1,22 @@
-# pkgtrail
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo.png">
+    <img alt="pkgtrail" src="assets/logo.png" width="180">
+  </picture>
+</p>
 
-Keep track of everything installed on your Linux machine.
+<p align="center">
+  <strong>Keep track of everything installed on your Linux machine.</strong>
+</p>
+
+<p align="center">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/version-v0.4.1-cyan" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-orange" alt="Built with Rust"></a>
+</p>
 
 `pkgtrail` tracks your software history, dependencies, stored data, and app usage in a single local SQLite database. It is inspired by how declarative systems like NixOS always know what is installed and why, brought to regular Linux distros (Arch, Debian/Ubuntu, Fedora, etc.) without changing how you install software.
-
-[![Version](https://img.shields.io/badge/version-v0.4.1-cyan)](Cargo.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org)
 
 ![pkgtrail TUI preview](assets/preview.png)
 
