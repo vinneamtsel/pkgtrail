@@ -53,6 +53,10 @@ pub enum ExportFormat {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// Interactive first-time setup wizard (choose manual sync, hooks, or daemon + watch folders)
+    #[command(alias = "setup")]
+    Init,
+
     /// Scan package managers, Flatpaks, and portable/AppImage directories and backfill history
     Sync,
 

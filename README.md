@@ -56,21 +56,21 @@ install -Dm755 target/release/pkgtrail ~/.local/bin/pkgtrail
 
 Or grab the prebuilt Linux `x86_64` tarball from the [Releases](https://github.com/vinneamtsel/pkgtrail/releases) page.
 
-### 2. Run the first sync
+### 2. Run pkgtrail (interactive setup wizard on first launch)
 
-This scans installed packages, Flatpaks, AppImages, and portable binaries, and backfills existing package manager logs:
-
-```bash
-pkgtrail sync
-```
-
-### 3. Launch the TUI
+On your first start, `pkgtrail` opens a short setup wizard explaining your 3 tracking modes (manual sync only, event-driven hooks only, or full background daemon + hooks), lets you pick your portable/AppImage folders, and runs your initial sync:
 
 ```bash
 pkgtrail
 ```
 
-### 4. Choose how you want to sync (all background pieces are optional)
+You can also re-run the setup wizard anytime with `pkgtrail init` (or `pkgtrail setup`), or skip the wizard and sync directly from the CLI:
+
+```bash
+pkgtrail sync
+```
+
+### 3. Choose or change how you sync (all background pieces are optional)
 
 `pkgtrail` works in 3 modes depending on how minimal you want your system to be:
 
@@ -131,6 +131,7 @@ There are 3 separate tabs. Search, filters, sorting, and visible columns are iso
 Read commands also support `--json` for scripts and `--db <PATH>` (or `PKGTRAIL_DB`) to use a custom database file.
 
 ```bash
+pkgtrail init                                # Run the interactive setup wizard
 pkgtrail sync                                # Scan all sources and backfill history
 pkgtrail list --explicit --sort size         # List explicitly installed software by size
 pkgtrail info zed                            # Full details: history, deps, stored data, usage

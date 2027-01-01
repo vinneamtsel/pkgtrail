@@ -99,6 +99,8 @@ impl Default for TuiPrefs {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default)]
+    pub initialized: bool,
     #[serde(default = "default_watch_dirs")]
     pub watch_dirs: Vec<PathBuf>,
     #[serde(default = "default_poll_interval_ms")]
@@ -128,6 +130,7 @@ pub fn default_watch_dirs() -> Vec<PathBuf> {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            initialized: false,
             watch_dirs: default_watch_dirs(),
             poll_interval_ms: default_poll_interval_ms(),
             ignore_binaries: vec![

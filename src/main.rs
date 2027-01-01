@@ -10,21 +10,37 @@ mod remove;
 mod service;
 mod sync;
 mod tui;
+mod wizard;
 
 use anyhow::Result;
 use clap::Parser;
 use cli::{Cli, Commands};
 use config::Config;
 use db::Database;
+use std::io::IsTerminal;
 
 fn main() -> Result<()> {
     let args = Cli::parse();
     let mut cfg = Config::load()?;
     let db_path = args.db.unwrap_or_else(Config::default_db_path);
+    let is_brand_new = !cfg.initialized
+        && !Config::config_path().exists()
+        && !db_path.exists()
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal();
     let mut database = Database::open(&db_path)?;
 
     match args.command {
-        None | Some(Commands::Tui) => tui::run_tui(&mut database, &mut cfg),
+        Some(Commands::Init) => {
+            wizard::run_setup_wizard(&mut database, &mut cfg)?;
+            Ok(())
+        }
+        None | Some(Commands::Tui) => {
+            if is_brand_new {
+                let _ = wizard::run_setup_wizard(&mut database, &mut cfg)?;
+            }
+            tui::run_tui(&mut database, &mut cfg)
+        }
         Some(Commands::Sync) => commands::cmd_sync(&mut database, &cfg, args.json),
         Some(Commands::List {
             source,
