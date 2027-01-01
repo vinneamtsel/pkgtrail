@@ -4,12 +4,12 @@ This file tracks what is done, current distro coverage, and what is planned next
 
 ## Current Release
 
-- **Version**: `v0.3.0`
+- **Version**: `v0.4.0`
 - **Tested distros**: Arch Linux (`x86_64`) live; Debian/Ubuntu and Fedora backends covered by fixture tests
 - **Storage**: SQLite (WAL mode)
 - **Components**: CLI, Ratatui TUI, pluggable backends, user-space daemon, shell and pacman hooks
 
-## Done (`v0.1.0` to `v0.3.0`)
+## Done (`v0.1.0` to `v0.4.0`)
 
 - [x] **Core ledger and schema (`src/db.rs`, `src/model.rs`)**
   - [x] Unified `software` inventory across package managers and portable apps
@@ -43,10 +43,11 @@ This file tracks what is done, current distro coverage, and what is planned next
   - [x] Collapsible grouping by `Category`, `Family` (`alsa-*`, `python-*`, `nvidia-*`), `Source`, or `Flat`
   - [x] Inline expandable dependency trees with plain-English descriptions
   - [x] Toggleable, movable, and resizable Inspector (`i` toggle, `I` move across Right/Bottom/Left/Top, `+`/`-` resize, hidden by default)
+  - [x] `Age` column and `Age` view preset (`0D`, `5D`, `5M 21D`, `1Y 4M`), cleaner default Overview without Description, and cohesive 2-space column alignment across Software and History
   - [x] Automatic TUI layout and column preference persistence in `~/.config/pkgtrail/config.toml`
   - [x] In-TUI safe removal modal (`d`) with TTY handoff for interactive package managers
 
-## Next Up (`v0.4.0`)
+## Next Up (`v0.5.0`)
 
 ### High Priority
 - [ ] **More software sources**:
@@ -60,14 +61,14 @@ This file tracks what is done, current distro coverage, and what is planned next
 - [ ] **Desktop entry enrichment**: Read `.desktop` files to grab display names and categories for GUI apps.
 - [ ] **Cross-distro CI**: GitHub Actions running `cargo test`, `clippy`, and container smoke tests on Arch, Debian, and Fedora.
 
-## Later (`v0.5.0+`)
+## Later (`v0.6.0+`)
 
 - [ ] **Declarative apply (`pkgtrail apply --dry-run manifest.toml`)**: Diff an exported manifest against a fresh machine and print the exact install commands and missing portable apps needed to reproduce your setup.
 - [ ] **Optional kernel exec collector (eBPF / netlink proc connector)**: Opt-in privileged helper hooking `sched_process_exec` for zero-miss, low-overhead tracking of every command execution.
 - [ ] **Size growth tracking (`pkgtrail growth`)**: Track package disk size changes across upgrades over time.
 - [ ] **Packaging**: AUR `PKGBUILD` (`pkgtrail` / `pkgtrail-git`), `.deb`, and `.rpm` packages.
 
-## Known Limitations (`v0.3.0`)
+## Known Limitations (`v0.4.0`)
 
 1. **Rotated logs**: Backfill reads `/var/log/pacman.log` and `/var/log/dpkg.log` directly (not compressed `.gz` archives). Once synced, `pkgtrail` keeps all history permanently in SQLite even if system logs rotate later.
-2. **Live multi-distro verification**: Debian/Ubuntu and Fedora backends are tested via unit fixtures, and will gain full container-based integration tests in `v0.4.0`.
+2. **Live multi-distro verification**: Debian/Ubuntu and Fedora backends are tested via unit fixtures, and will gain full container-based integration tests in `v0.5.0`.
