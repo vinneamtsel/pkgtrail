@@ -48,22 +48,9 @@ This file tracks what is done, current distro coverage, and what is planned next
   - [x] Automatic TUI layout and column preference persistence in `~/.config/pkgtrail/config.toml`
   - [x] In-TUI safe removal modal (`d`) with TTY handoff for interactive package managers
 
-## Next Up (`v0.5.0`)
+## Later
 
-### High Priority
-- [ ] **More software sources**:
-  - [ ] `cargo` (`~/.cargo/bin` + `~/.cargo/.crates2.json`)
-  - [ ] `uv` / `pipx` tools
-  - [ ] `npm -g` / `bun -g` global packages
-  - [ ] `snap`
-  - [ ] `homebrew` (`linuxbrew`)
-  - [ ] `nix profile` / `nix-env`
-  - [ ] `distrobox` / `toolbox` exported apps
 - [ ] **Desktop entry enrichment**: Read `.desktop` files to grab display names and categories for GUI apps.
-- [ ] **Cross-distro CI**: GitHub Actions running `cargo test`, `clippy`, and container smoke tests on Arch, Debian, and Fedora.
-
-## Later (`v0.6.0+`)
-
 - [ ] **Declarative apply (`pkgtrail apply --dry-run manifest.toml`)**: Diff an exported manifest against a fresh machine and print the exact install commands and missing portable apps needed to reproduce your setup.
 - [ ] **Optional kernel exec collector (eBPF / netlink proc connector)**: Opt-in privileged helper hooking `sched_process_exec` for zero-miss, low-overhead tracking of every command execution.
 - [ ] **Size growth tracking (`pkgtrail growth`)**: Track package disk size changes across upgrades over time.
@@ -72,4 +59,4 @@ This file tracks what is done, current distro coverage, and what is planned next
 ## Known Limitations (`v0.4.1`)
 
 1. **Rotated logs**: Backfill reads `/var/log/pacman.log` and `/var/log/dpkg.log` directly (not compressed `.gz` archives). Once synced, `pkgtrail` keeps all history permanently in SQLite even if system logs rotate later.
-2. **Live multi-distro verification**: Debian/Ubuntu and Fedora backends are tested via unit fixtures, and will gain full container-based integration tests in `v0.5.0`.
+2. **Live multi-distro verification**: Debian/Ubuntu and Fedora backends are currently covered by fixture tests rather than live host runs.
