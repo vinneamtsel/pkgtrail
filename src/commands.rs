@@ -229,7 +229,11 @@ pub fn cmd_info(db: &Database, name: &str, json: bool) -> Result<()> {
         "Size            : {}",
         format_bytes(rec.size_bytes.unwrap_or(0))
     );
-    println!("First installed : {}", format_ts(rec.first_installed_at));
+    println!(
+        "First installed : {} ({})",
+        format_ts(rec.first_installed_at),
+        format_age(rec.first_installed_at, Utc::now().timestamp())
+    );
     println!("Last updated    : {}", format_ts(rec.last_updated_at));
     if rec.removed_at.is_some() {
         println!("Removed at      : {}", format_ts(rec.removed_at));

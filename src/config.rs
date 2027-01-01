@@ -9,10 +9,12 @@ pub struct TuiPrefs {
     pub view_preset: String,
     #[serde(default = "default_true")]
     pub col_source: bool,
-    #[serde(default)]
-    pub col_version: bool,
     #[serde(default = "default_true")]
+    pub col_version: bool,
+    #[serde(default)]
     pub col_description: bool,
+    #[serde(default = "default_true")]
+    pub col_age: bool,
     #[serde(default)]
     pub col_opens: bool,
     #[serde(default)]
@@ -72,8 +74,9 @@ impl Default for TuiPrefs {
         Self {
             view_preset: default_view_preset(),
             col_source: true,
-            col_version: false,
-            col_description: true,
+            col_version: true,
+            col_description: false,
+            col_age: true,
             col_opens: false,
             col_last_used: false,
             col_runtime: false,

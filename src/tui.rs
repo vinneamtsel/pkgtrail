@@ -89,6 +89,7 @@ impl GroupMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SoftwareViewPreset {
     Overview,
+    Age,
     Usage,
     Lifecycle,
     Compact,
@@ -98,7 +99,8 @@ enum SoftwareViewPreset {
 impl SoftwareViewPreset {
     fn label(self) -> &'static str {
         match self {
-            SoftwareViewPreset::Overview => "Overview (Desc + Size)",
+            SoftwareViewPreset::Overview => "Overview (Version + Age + Size)",
+            SoftwareViewPreset::Age => "Age (Age + Installed + Updated + Size)",
             SoftwareViewPreset::Usage => "Usage (Opens + Last Opened + Runtime)",
             SoftwareViewPreset::Lifecycle => "Lifecycle (Version + Installed + Updated)",
             SoftwareViewPreset::Compact => "Compact (Version + Size)",
@@ -109,6 +111,7 @@ impl SoftwareViewPreset {
     fn as_key(self) -> &'static str {
         match self {
             SoftwareViewPreset::Overview => "overview",
+            SoftwareViewPreset::Age => "age",
             SoftwareViewPreset::Usage => "usage",
             SoftwareViewPreset::Lifecycle => "lifecycle",
             SoftwareViewPreset::Compact => "compact",
@@ -118,6 +121,7 @@ impl SoftwareViewPreset {
 
     fn from_key(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
+            "age" => SoftwareViewPreset::Age,
             "usage" => SoftwareViewPreset::Usage,
             "lifecycle" => SoftwareViewPreset::Lifecycle,
             "compact" => SoftwareViewPreset::Compact,
@@ -129,6 +133,7 @@ impl SoftwareViewPreset {
     fn short_label(self) -> &'static str {
         match self {
             SoftwareViewPreset::Overview => "Overview",
+            SoftwareViewPreset::Age => "Age",
             SoftwareViewPreset::Usage => "Usage",
             SoftwareViewPreset::Lifecycle => "Lifecycle",
             SoftwareViewPreset::Compact => "Compact",
@@ -142,6 +147,7 @@ struct SoftwareColumns {
     source: bool,
     version: bool,
     description: bool,
+    age: bool,
     opens: bool,
     last_used: bool,
     runtime: bool,
@@ -156,8 +162,9 @@ impl SoftwareColumns {
         match preset {
             SoftwareViewPreset::Overview => Self {
                 source: true,
-                version: false,
-                description: true,
+                version: true,
+                description: false,
+                age: true,
                 opens: false,
                 last_used: false,
                 runtime: false,
@@ -166,10 +173,24 @@ impl SoftwareColumns {
                 size: true,
                 category: false,
             },
+            SoftwareViewPreset::Age => Self {
+                source: true,
+                version: false,
+                description: false,
+                age: true,
+                opens: false,
+                last_used: false,
+                runtime: false,
+                installed: true,
+                updated: true,
+                size: true,
+                category: false,
+            },
             SoftwareViewPreset::Usage => Self {
                 source: true,
                 version: false,
                 description: false,
+                age: false,
                 opens: true,
                 last_used: true,
                 runtime: true,
@@ -182,6 +203,7 @@ impl SoftwareColumns {
                 source: true,
                 version: true,
                 description: false,
+                age: false,
                 opens: false,
                 last_used: false,
                 runtime: false,
@@ -194,6 +216,7 @@ impl SoftwareColumns {
                 source: true,
                 version: true,
                 description: false,
+                age: false,
                 opens: false,
                 last_used: false,
                 runtime: false,
@@ -211,6 +234,7 @@ enum SoftwareColId {
     Source,
     Version,
     Description,
+    Age,
     Opens,
     LastUsed,
     Runtime,
@@ -226,6 +250,7 @@ impl SoftwareColId {
             SoftwareColId::Source => "Source Badge (SRC)",
             SoftwareColId::Version => "Version",
             SoftwareColId::Description => "Description / Note",
+            SoftwareColId::Age => "Age (xD / xM / xY)",
             SoftwareColId::Opens => "Opens Count",
             SoftwareColId::LastUsed => "Last Opened Date",
             SoftwareColId::Runtime => "Total Runtime",
@@ -241,6 +266,7 @@ impl SoftwareColId {
             SoftwareColId::Source => "SRC",
             SoftwareColId::Version => "VERSION",
             SoftwareColId::Description => "DESCRIPTION",
+            SoftwareColId::Age => "AGE",
             SoftwareColId::Opens => "OPENS",
             SoftwareColId::LastUsed => "LAST OPENED",
             SoftwareColId::Runtime => "RUNTIME",
@@ -255,7 +281,8 @@ impl SoftwareColId {
         match self {
             SoftwareColId::Source => 4,
             SoftwareColId::Version => 14,
-            SoftwareColId::Description => 24, // flexible minimum
+            SoftwareColId::Description => 24,
+            SoftwareColId::Age => 8,
             SoftwareColId::Opens => 6,
             SoftwareColId::LastUsed => 12,
             SoftwareColId::Runtime => 9,
@@ -271,6 +298,7 @@ impl SoftwareColId {
             SoftwareColId::Source => cols.source,
             SoftwareColId::Version => cols.version,
             SoftwareColId::Description => cols.description,
+            SoftwareColId::Age => cols.age,
             SoftwareColId::Opens => cols.opens,
             SoftwareColId::LastUsed => cols.last_used,
             SoftwareColId::Runtime => cols.runtime,
@@ -286,6 +314,7 @@ impl SoftwareColId {
             SoftwareColId::Source => cols.source = !cols.source,
             SoftwareColId::Version => cols.version = !cols.version,
             SoftwareColId::Description => cols.description = !cols.description,
+            SoftwareColId::Age => cols.age = !cols.age,
             SoftwareColId::Opens => cols.opens = !cols.opens,
             SoftwareColId::LastUsed => cols.last_used = !cols.last_used,
             SoftwareColId::Runtime => cols.runtime = !cols.runtime,
@@ -303,6 +332,7 @@ impl SoftwareColId {
                 | (SoftwareColId::LastUsed, SortBy::Used)
                 | (SoftwareColId::Runtime, SortBy::Runtime)
                 | (SoftwareColId::Installed, SortBy::Installed)
+                | (SoftwareColId::Age, SortBy::Installed)
                 | (SoftwareColId::Updated, SortBy::Updated)
                 | (SoftwareColId::Size, SortBy::Size)
         )
@@ -312,6 +342,7 @@ impl SoftwareColId {
         &[
             SoftwareColId::Source,
             SoftwareColId::Version,
+            SoftwareColId::Age,
             SoftwareColId::Description,
             SoftwareColId::Opens,
             SoftwareColId::LastUsed,
@@ -683,6 +714,7 @@ impl<'a> AppState<'a> {
                 source: prefs.col_source,
                 version: prefs.col_version,
                 description: prefs.col_description,
+                age: prefs.col_age,
                 opens: prefs.col_opens,
                 last_used: prefs.col_last_used,
                 runtime: prefs.col_runtime,
@@ -773,6 +805,7 @@ impl<'a> AppState<'a> {
             col_source: self.sw.columns.source,
             col_version: self.sw.columns.version,
             col_description: self.sw.columns.description,
+            col_age: self.sw.columns.age,
             col_opens: self.sw.columns.opens,
             col_last_used: self.sw.columns.last_used,
             col_runtime: self.sw.columns.runtime,
@@ -1570,6 +1603,7 @@ impl<'a> AppState<'a> {
 
                 items.push(ModalItem::Heading("VIEW PRESETS"));
                 items.push(ModalItem::SwPreset(SoftwareViewPreset::Overview));
+                items.push(ModalItem::SwPreset(SoftwareViewPreset::Age));
                 items.push(ModalItem::SwPreset(SoftwareViewPreset::Usage));
                 items.push(ModalItem::SwPreset(SoftwareViewPreset::Lifecycle));
                 items.push(ModalItem::SwPreset(SoftwareViewPreset::Compact));
@@ -2703,6 +2737,7 @@ fn compute_software_layout(
         SoftwareColId::LastUsed,
         SoftwareColId::Runtime,
         SoftwareColId::Version,
+        SoftwareColId::Age,
         SoftwareColId::Installed,
         SoftwareColId::Updated,
         SoftwareColId::Category,
@@ -2886,7 +2921,10 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
         } else {
             col_id.header().to_string()
         };
-        let aligned = if matches!(col_id, SoftwareColId::Opens | SoftwareColId::Size | SoftwareColId::Runtime) {
+        let aligned = if matches!(
+            col_id,
+            SoftwareColId::Opens | SoftwareColId::Size | SoftwareColId::Runtime | SoftwareColId::Age
+        ) {
             format!(" {:>w$}", truncate(&hdr, *col_w), w = *col_w)
         } else {
             format!(" {:<w$}", truncate(&hdr, *col_w), w = *col_w)
@@ -2901,6 +2939,7 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(header_spans)), chunks[0]);
 
     // 2. Render Collapsible Tree rows aligned strictly to layout
+    let now_ts = Utc::now().timestamp();
     let items: Vec<ListItem> = app
         .sw
         .tree_rows
@@ -3011,6 +3050,11 @@ fn draw_software_tree(f: &mut Frame<'_>, app: &mut AppState<'_>, area: Rect) {
                             };
                             (txt.to_string(), st, false)
                         }
+                        SoftwareColId::Age => (
+                            format_age(rec.first_installed_at, now_ts),
+                            Style::default().fg(Color::Cyan),
+                            true,
+                        ),
                         SoftwareColId::Opens => (
                             rec.open_count.to_string(),
                             if rec.open_count > 0 {
@@ -3272,7 +3316,14 @@ fn draw_inspector_pane(f: &mut Frame<'_>, app: &AppState<'_>, area: Rect, full_s
         "Version",
         rec.current_version.as_deref().unwrap_or("-"),
     ));
-    lines.push(kv_line("Installed", &format_ts(rec.first_installed_at)));
+    lines.push(kv_line(
+        "Installed",
+        &format!(
+            "{} ({})",
+            format_ts(rec.first_installed_at),
+            format_age(rec.first_installed_at, Utc::now().timestamp())
+        ),
+    ));
     lines.push(kv_line("Updated", &format_ts(rec.last_updated_at)));
     lines.push(kv_line("Size", &format_bytes(rec.size_bytes.unwrap_or(0))));
     lines.push(kv_line(
@@ -4345,6 +4396,19 @@ mod tests {
 
         app.open_view_modal();
         assert_eq!(app.input_mode, InputMode::ViewMenu);
+        terminal.draw(|f| draw_ui(f, &mut app)).unwrap();
+
+        // Default Overview view should NOT show Description, and should show Age + Version + Size
+        assert!(!app.sw.columns.description);
+        assert!(app.sw.columns.age);
+        assert!(app.sw.columns.version);
+        assert!(app.sw.columns.size);
+
+        // Switch to Age preset and render
+        app.sw.view_preset = SoftwareViewPreset::Age;
+        app.sw.columns = SoftwareColumns::from_preset(SoftwareViewPreset::Age);
+        assert!(app.sw.columns.age && app.sw.columns.installed && app.sw.columns.updated);
+        assert!(!app.sw.columns.description);
         terminal.draw(|f| draw_ui(f, &mut app)).unwrap();
 
         // Switch to Usage view preset + Sort by Opens Descending & Ascending

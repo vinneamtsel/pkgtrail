@@ -115,7 +115,7 @@ There are 3 separate tabs. Search, filters, sorting, and visible columns are iso
 | `/` | Search inside the current tab (`Esc` to clear) |
 | `f` | Filter menu for the current tab |
 | `s` | Sort menu with ascending (`▲`) / descending (`▼`) toggle |
-| `v` | Views, layout, and custom column checkboxes |
+| `v` | Views (`Overview`, `Age`, `Usage`, `Lifecycle`, `Compact`), Inspector layout, and custom column checkboxes (`Age`, `Version`, `Opens`, `Last Opened`, `Runtime`, `Installed`, `Updated`, `Size`, `Category`, `Description`) |
 | `Space` / `→` / `←` | Collapse or expand groups and inline package dependencies (`[` / `]` folds all) |
 | `Enter` | Open full-screen scrollable details (or toggle a group header) |
 | `i` / `I` | Toggle the docked Inspector on/off (`i`) or move it between Right, Bottom, Left, Top (`I`) |
