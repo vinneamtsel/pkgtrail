@@ -450,17 +450,74 @@ pub fn extract_family_prefix(name: &str) -> Option<String> {
     Some(normalized.to_string())
 }
 
-/// Groups software indices into coherent collapsible families using a 2-pass algorithm:
+const GENERIC_SUITE_SUFFIXES: &[&str] = &[
+    "utils", "util", "tools", "tool", "progs", "prog", "libs", "lib", "fonts", "font", "theme",
+    "themes", "icons", "icon", "server", "client", "common", "plugin", "plugins", "player",
+    "viewer", "editor", "manager", "daemon", "helper", "bridge", "driver", "drivers", "script",
+    "scripts", "shell", "browser", "desktop", "studio", "office", "reader", "writer", "maker",
+    "build", "check", "print", "sound", "audio", "video", "image", "images", "media", "input",
+    "proxy", "cache", "store", "panel", "board", "light", "color", "style", "frame", "cloud",
+    "drive", "guard", "watch", "trace", "bench", "debug", "devel", "extra", "files", "codec",
+    "codecs", "core", "base", "data", "info", "docs", "help", "pack", "term", "linux", "wayland",
+    "xorg", "gnome", "plasma", "python", "launcher", "portal", "module", "firmware", "headers",
+    "profiles", "runtime", "support", "engine", "system", "service", "control", "config",
+    "settings", "monitor", "status", "finder", "search", "picker", "runner", "loader", "updater",
+    "installer", "cleaner", "scanner", "parser", "render", "compiler", "linker", "tracker",
+    "logger", "agent", "worker", "wrapper", "gateway", "router", "switch", "filter", "mixer",
+    "encoder", "decoder", "capture", "record", "stream", "creator", "format", "linter", "tester",
+    "builder", "bundler", "packer", "deploy", "remote", "local", "global", "shared", "static",
+    "native", "binary", "portable", "bundle", "suite", "group", "stack", "layer", "space",
+    "world", "works", "house", "press", "point", "table", "chart", "graph", "sheet", "notes",
+    "share", "vault", "crypt", "shield", "armor", "block", "chain", "flash", "pulse", "wave",
+    "spark", "flame", "night", "storm", "frost", "scale", "scope", "sense", "sight", "touch",
+    "voice", "speak", "music", "photo", "paint", "sketch", "design", "model", "stage", "scene",
+    "movie", "radio", "track", "trail", "audit", "probe", "stats", "meter", "gauge", "clock",
+    "timer", "alarm", "index", "types", "paths", "bytes", "chars", "lines", "words", "names",
+    "codes", "rules", "modes", "nodes", "boxes", "cards", "views", "pages", "items", "lists",
+    "trees", "proto", "async", "micro", "multi", "super", "hyper", "inter", "trans",
+];
+
+fn short_suite_name(name: &str) -> String {
+    let mut lo = name.trim().to_ascii_lowercase();
+    let dp: Vec<&str> = lo.split('.').collect();
+    if dp.len() >= 3
+        && dp[0].len() >= 2
+        && dp[0].chars().all(|c| c.is_ascii_alphabetic())
+    {
+        lo = dp.last().copied().unwrap_or(&lo).to_string();
+    }
+    for suf in [
+        "-launcher",
+        "-bin",
+        "-git",
+        "-debug",
+        "-desktop",
+        "-cli",
+        "-appimage",
+    ] {
+        if let Some(stem) = lo.strip_suffix(suf) {
+            if stem.len() >= 3 {
+                lo = stem.to_string();
+                break;
+            }
+        }
+    }
+    lo
+}
+
+/// Groups software indices into coherent collapsible families using a 3-pass automatic algorithm:
 /// - Pass 1 counts base family keys across all items (so `linux` pairs with `linux-firmware`,
 ///   `git` with `git-lfs`, `ai.storyteller.artcraft-launcher` with `ai.storyteller.cadcraft`, etc.).
 /// - Pass 2 absorbs `lib32-<family>-*` items into `<family>` when that family exists (e.g.
-///   `lib32-nvidia-580xx-utils` joins `nvidia`, `lib32-alsa-lib` joins `alsa`), keeping leftover
-///   `lib32-*` packages together under `lib32`.
+///   `lib32-nvidia-580xx-utils` joins `nvidia`, `lib32-alsa-lib` joins `alsa`).
+/// - Pass 3 detects strong non-generic brand/suite suffixes shared by 3+ distinct apps (e.g. `*craft`
+///   unifies `filmcraft`, `pdfcraft`, `photocraft`, `vectorcraft`, `solidcraft`, and `ai.storyteller.*`
+///   into a single `craft` suite without false positives on generic suffixes like `utils`/`libs`).
 /// Returns `(families_with_2_or_more, standalone_indices)`.
 pub fn group_software_by_family(
     records: &[SoftwareRecord],
 ) -> (std::collections::BTreeMap<String, Vec<usize>>, Vec<usize>) {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::{BTreeMap, HashMap, HashSet};
 
     // Pass 1: compute initial candidate keys (for `lib32-foo-*`, inspect `foo` separately)
     let mut non_lib32_counts: HashMap<String, usize> = HashMap::new();
@@ -469,7 +526,6 @@ pub fn group_software_by_family(
     for rec in records {
         let lower = rec.name.trim().to_ascii_lowercase();
         if let Some(rest) = lower.strip_prefix("lib32-") {
-            // Defer lib32 decision to Pass 2
             let sub = extract_family_prefix(rest);
             raw_keys.push(sub.map(|s| format!("__lib32__:{s}")));
         } else {
@@ -482,9 +538,7 @@ pub fn group_software_by_family(
     }
 
     // Pass 2: resolve `lib32-*` into existing sibling family if present, else `lib32`
-    let mut final_keys: Vec<Option<String>> = Vec::with_capacity(records.len());
-    let mut total_counts: HashMap<String, usize> = HashMap::new();
-
+    let mut keys: Vec<Option<String>> = Vec::with_capacity(records.len());
     for key_opt in raw_keys {
         let resolved = match key_opt {
             Some(ref k) if k.starts_with("__lib32__:") => {
@@ -497,16 +551,106 @@ pub fn group_software_by_family(
             }
             other => other,
         };
-        if let Some(ref k) = resolved {
-            *total_counts.entry(k.clone()).or_insert(0) += 1;
+        keys.push(resolved);
+    }
+
+    // Pass 3: detect strong brand/suite suffixes shared by >= 3 distinct apps
+    let short_names: Vec<String> = records.iter().map(|r| short_suite_name(&r.name)).collect();
+    let mut suf_members: HashMap<String, HashSet<usize>> = HashMap::new();
+    for (idx, sn) in short_names.iter().enumerate() {
+        if sn.contains('-') || !sn.is_ascii() {
+            continue;
         }
-        final_keys.push(resolved);
+        for slen in 5..=7 {
+            if sn.len() >= slen + 3 {
+                let suf = &sn[sn.len() - slen..];
+                if suf.chars().all(|c| c.is_ascii_alphabetic())
+                    && !GENERIC_SUITE_SUFFIXES.contains(&suf)
+                {
+                    suf_members.entry(suf.to_string()).or_default().insert(idx);
+                }
+            }
+        }
+    }
+
+    // Keep dominant suffixes (>= 3 distinct short names, and drop longer sub-suffixes like `dcraft` when `craft` covers more)
+    let mut candidates: Vec<(String, HashSet<usize>, usize)> = suf_members
+        .into_iter()
+        .filter_map(|(suf, idxs)| {
+            let distinct_stems: HashSet<&str> =
+                idxs.iter().map(|&i| short_names[i].as_str()).collect();
+            if distinct_stems.len() >= 3 {
+                Some((suf, idxs, distinct_stems.len()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.len().cmp(&b.0.len())));
+
+    let mut winning_suffixes: Vec<(String, HashSet<usize>, usize)> = Vec::new();
+    for (suf, idxs, distinct_cnt) in candidates {
+        if winning_suffixes
+            .iter()
+            .any(|(w, _, w_cnt)| suf.ends_with(w.as_str()) && *w_cnt >= distinct_cnt)
+        {
+            continue;
+        }
+        winning_suffixes.push((suf, idxs, distinct_cnt));
+    }
+
+    if !winning_suffixes.is_empty() {
+        let mut key_members: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, k) in keys.iter().enumerate() {
+            if let Some(key) = k {
+                key_members.entry(key.clone()).or_default().push(i);
+            }
+        }
+
+        for (suf, suf_idxs, _) in &winning_suffixes {
+            let prefix_dash = format!("{suf}-");
+            // Unify any existing group whose majority matches this suite (e.g. `ai.storyteller`, `filmcraft`+`filmcraft-debug`)
+            for (k, members) in &key_members {
+                let hits = members
+                    .iter()
+                    .filter(|&&i| {
+                        suf_idxs.contains(&i) || short_names[i].starts_with(&prefix_dash)
+                    })
+                    .count();
+                if hits > 0 && hits * 2 >= members.len() {
+                    let is_safe_merge = k.contains('.')
+                        || members.len() <= 2
+                        || hits == members.len();
+                    if is_safe_merge {
+                        for &i in members {
+                            keys[i] = Some(suf.clone());
+                        }
+                    }
+                }
+            }
+            // Pull standalone items matching the suffix or `<suf>-*`
+            for &i in suf_idxs {
+                let cur_len = keys[i]
+                    .as_ref()
+                    .and_then(|k| key_members.get(k))
+                    .map(|v| v.len())
+                    .unwrap_or(0);
+                if cur_len < 2 || keys[i].as_deref().map(|k| k.contains('.')).unwrap_or(false) {
+                    keys[i] = Some(suf.clone());
+                }
+            }
+        }
+    }
+
+    let mut total_counts: HashMap<String, usize> = HashMap::new();
+    for k in keys.iter().flatten() {
+        *total_counts.entry(k.clone()).or_insert(0) += 1;
     }
 
     let mut families: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let mut standalone: Vec<usize> = Vec::new();
 
-    for (idx, key_opt) in final_keys.into_iter().enumerate() {
+    for (idx, key_opt) in keys.into_iter().enumerate() {
         if let Some(key) = key_opt {
             if total_counts.get(&key).copied().unwrap_or(0) >= 2 {
                 families.entry(key).or_default().push(idx);
@@ -790,6 +934,11 @@ mod tests {
             dummy_rec("aur:ai.storyteller.artcraft-launcher", "ai.storyteller.artcraft-launcher", SourceKind::Aur),
             dummy_rec("aur:ai.storyteller.cadcraft", "ai.storyteller.cadcraft", SourceKind::Aur),
             dummy_rec("aur:ai.storyteller.craft-anything", "ai.storyteller.craft-anything", SourceKind::Aur),
+            dummy_rec("aur:ai.storyteller.deckcraft", "ai.storyteller.deckcraft", SourceKind::Aur),
+            dummy_rec("appimage:filmcraft", "filmcraft", SourceKind::AppImage),
+            dummy_rec("appimage:pdfcraft", "pdfcraft", SourceKind::AppImage),
+            dummy_rec("appimage:photocraft", "photocraft", SourceKind::AppImage),
+            dummy_rec("aur:io.tangencylabs.solidcraft", "io.tangencylabs.solidcraft", SourceKind::Aur),
             dummy_rec("pacman:linux", "linux", SourceKind::Pacman),
             dummy_rec("pacman:linux-firmware", "linux-firmware", SourceKind::Pacman),
             dummy_rec("pacman:git", "git", SourceKind::Pacman),
@@ -805,11 +954,15 @@ mod tests {
             dummy_rec("pacman:gtk-layer-shell", "gtk-layer-shell", SourceKind::Pacman),
             dummy_rec("pacman:croc", "croc", SourceKind::Pacman),
             dummy_rec("portable:croc", "croc", SourceKind::Portable),
+            dummy_rec("pacman:pciutils", "pciutils", SourceKind::Pacman),
+            dummy_rec("pacman:coreutils", "coreutils", SourceKind::Pacman),
+            dummy_rec("pacman:diffutils", "diffutils", SourceKind::Pacman),
             dummy_rec("pacman:firefox", "firefox", SourceKind::Pacman),
         ];
 
         let (families, standalone) = group_software_by_family(&recs);
-        assert_eq!(families.get("ai.storyteller").map(|v| v.len()), Some(3));
+        // All 8 craft apps (ai.storyteller.*, AppImages, and io.tangencylabs.solidcraft) unify into `craft`
+        assert_eq!(families.get("craft").map(|v| v.len()), Some(8));
         assert_eq!(families.get("linux").map(|v| v.len()), Some(2));
         assert_eq!(families.get("git").map(|v| v.len()), Some(2));
         assert_eq!(families.get("alsa").map(|v| v.len()), Some(2));
@@ -817,7 +970,8 @@ mod tests {
         assert_eq!(families.get("gst").map(|v| v.len()), Some(2));
         assert_eq!(families.get("gtk").map(|v| v.len()), Some(3));
         assert_eq!(families.get("croc").map(|v| v.len()), Some(2));
-        assert_eq!(standalone.len(), 1);
-        assert_eq!(recs[standalone[0]].name, "firefox");
+        // Generic `utils` suffix must NOT merge unrelated packages
+        assert!(!families.contains_key("utils"));
+        assert_eq!(standalone.len(), 4);
     }
 }
