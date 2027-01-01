@@ -250,7 +250,7 @@ impl SoftwareColId {
             SoftwareColId::Source => "Source Badge (SRC)",
             SoftwareColId::Version => "Version",
             SoftwareColId::Description => "Description / Note",
-            SoftwareColId::Age => "Age (xD / xM / xY)",
+            SoftwareColId::Age => "Age",
             SoftwareColId::Opens => "Opens Count",
             SoftwareColId::LastUsed => "Last Opened Date",
             SoftwareColId::Runtime => "Total Runtime",
@@ -282,7 +282,7 @@ impl SoftwareColId {
             SoftwareColId::Source => 3,
             SoftwareColId::Version => 15,
             SoftwareColId::Description => 24,
-            SoftwareColId::Age => 7,
+            SoftwareColId::Age => 8,
             SoftwareColId::Opens => 6,
             SoftwareColId::LastUsed => 11,
             SoftwareColId::Runtime => 8,
@@ -4560,7 +4560,7 @@ mod tests {
     #[test]
     fn column_layout_respects_bounds_and_exact_cell_widths() {
         assert_eq!(format_cell("zed", 10, false), "zed       ");
-        assert_eq!(format_cell("5M21D", 7, true), "  5M21D");
+        assert_eq!(format_cell("5M 21D", 8, true), "  5M 21D");
         assert_eq!(format_cell("very-long-package-name", 10, false).chars().count(), 10);
 
         let all_on = SoftwareColumns {

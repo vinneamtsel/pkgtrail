@@ -610,8 +610,8 @@ pub fn format_duration(secs: i64) -> String {
     }
 }
 
-/// Formats age (`now - installed_at`) using compact denominations:
-/// `0D`, `xD`, `xM`, `xMxD`, `xY`, `xYxM`, `xYxD`.
+/// Formats age (`now - installed_at`) using compact spaced denominations:
+/// `0D`, `xD`, `xM`, `xM xD`, `xY`, `xY xM`, `xY xD`.
 pub fn format_age(installed_at: Option<i64>, now_ts: i64) -> String {
     let Some(ts) = installed_at else {
         return "-".to_string();
@@ -629,7 +629,7 @@ pub fn format_age(installed_at: Option<i64>, now_ts: i64) -> String {
         return if days == 0 {
             format!("{}M", months)
         } else {
-            format!("{}M{}D", months, days)
+            format!("{}M {}D", months, days)
         };
     }
 
@@ -639,9 +639,9 @@ pub fn format_age(installed_at: Option<i64>, now_ts: i64) -> String {
     let days = rem % 30;
 
     if months > 0 {
-        format!("{}Y{}M", years, months)
+        format!("{}Y {}M", years, months)
     } else if days > 0 {
-        format!("{}Y{}D", years, days)
+        format!("{}Y {}D", years, days)
     } else {
         format!("{}Y", years)
     }
@@ -659,9 +659,9 @@ mod tests {
         assert_eq!(format_age(Some(now - 3600), now), "0D");
         assert_eq!(format_age(Some(now - 5 * day), now), "5D");
         assert_eq!(format_age(Some(now - 90 * day), now), "3M");
-        assert_eq!(format_age(Some(now - 171 * day), now), "5M21D");
+        assert_eq!(format_age(Some(now - 171 * day), now), "5M 21D");
         assert_eq!(format_age(Some(now - 365 * day), now), "1Y");
-        assert_eq!(format_age(Some(now - (365 + 12) * day), now), "1Y12D");
-        assert_eq!(format_age(Some(now - (365 + 125) * day), now), "1Y4M");
+        assert_eq!(format_age(Some(now - (365 + 12) * day), now), "1Y 12D");
+        assert_eq!(format_age(Some(now - (365 + 125) * day), now), "1Y 4M");
     }
 }
