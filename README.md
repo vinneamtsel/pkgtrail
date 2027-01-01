@@ -20,6 +20,25 @@
 
 ![pkgtrail TUI preview](assets/preview.png)
 
+---
+
+## Contents
+
+- [Why I built this](#why-i-built-this)
+- [Supported sources](#supported-sources)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Tracking modes](#tracking-modes)
+- [Using the TUI](#using-the-tui)
+- [CLI overview](#cli-overview)
+- [Config and files](#config-and-files)
+- [Docs](#docs)
+- [License](#license)
+
+---
+
 ## Why I built this
 
 The longer you use a Linux install, the messier it gets. After a few months it is hard to answer basic questions:
@@ -32,30 +51,46 @@ The longer you use a Linux install, the messier it gets. After a few months it i
 
 `pkgtrail` puts all of that in one place, accessible from both a terminal UI and the CLI.
 
+## Supported sources
+
+`pkgtrail` automatically detects which package managers exist on your machine and reads them without root.
+
+| Source | Distributions / Apps | What it reads | Root needed to sync? |
+| :--- | :--- | :--- | :--- |
+| **pacman + AUR** | Arch Linux, CachyOS, EndeavourOS, Manjaro | `/var/lib/pacman/local`, `pacman -Qmq`, `/var/log/pacman.log` | No |
+| **apt / dpkg** | Debian, Ubuntu, Linux Mint, Pop!\_OS | `/var/lib/dpkg/status`, `info/*.list`, `extended_states`, `/var/log/dpkg.log` | No |
+| **dnf / rpm** | Fedora, RHEL, Nobara, Bazzite | `rpm` database, `dnf repoquery --userinstalled`, DNF5/DNF4 history DB | No |
+| **Flatpak** | Any Linux distro | Installed apps & runtimes, `~/.var/app/*`, `flatpak history` | No |
+| **AppImage & Portables** | Any Linux distro | `~/Applications`, `~/.local/bin`, `~/bin`, `/usr/local/bin`, custom dirs (SHA-256 + ELF libs) | No |
+
 ## Features
 
-- **Package managers and portable apps in one list**
-  - **Arch Linux (`pacman` + `AUR`)**: Reads `/var/lib/pacman/local` directly (no root needed) and imports your past history from `/var/log/pacman.log`.
-  - **Flatpak**: Tracks installed apps, runtimes, `~/.var/app/*` data folders, and `flatpak history`.
-  - **AppImages and portable binaries**: Scans `~/Applications`, `~/.local/bin`, `~/bin`, `/usr/local/bin`, and any folder you add. Detects AppImages automatically, hashes files (SHA-256) to notice updates, and reads ELF shared libraries safely without running the binary.
-  - **Debian/Ubuntu (`apt`/`dpkg`)**: Reads `/var/lib/dpkg/status`, `/var/lib/dpkg/info/*.list` (binaries, `.desktop` apps, `/etc` configs), `extended_states`, and `/var/log/dpkg.log`.
-  - **Fedora/RHEL (`dnf`/`rpm`)**: Reads `rpm` packages, dependencies, binary/desktop file lists, `dnf repoquery --userinstalled`, and DNF5/DNF4 SQLite transaction history.
-- **Stored data and leftover detection**: Finds where apps keep their files across `~/.config/*`, `~/.local/share/*`, `~/.cache/*`, `~/.local/state/*`, `~/.<app>`, user `.desktop` files, and symlinked portable app bundles, along with disk sizes. Run `pkgtrail leftovers` to find data left behind by uninstalled apps.
+- **Unified software inventory**: Native packages, AUR apps, Flatpaks, AppImages, and standalone binaries in one searchable TUI and CLI.
+- **Install & version history**: Backfills past installs, upgrades (`v1 -> v2`), downgrades, and removals directly from system logs, then keeps them forever in local SQLite even after logs rotate.
+- **Stored data & leftover finder**: Maps where each app writes files across `~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state`, `~/.<app>`, `.desktop` entries, and symlinked portable bundles with disk sizes. Run `pkgtrail leftovers` to spot folders left behind by uninstalled apps.
 - **Safe removal from CLI or TUI**:
-  - Uses `sudo pacman -Rns` (or `paru`/`yay -Rns` for AUR) so shared dependencies needed by other apps stay untouched.
-  - Deletes portable binaries and AppImages directly, then asks which stored data folders you also want to remove (nothing is deleted unless you check it).
-  - Warns you upfront if other installed packages depend on what you are removing.
-- **Usage tracking (daemon + shell hooks, no root needed)**:
-  - A lightweight `systemd --user` daemon polls `/proc` (including FUSE-mounted AppImages via `APPIMAGE` and Flatpaks via `FLATPAK_ID`) to count app opens, last-used dates, and total runtime, while watching package logs and portable folders for auto-sync.
-  - Optional non-blocking shell hooks (`pkgtrail hook init zsh|bash|fish`) track fast CLI commands like `rg`, `jq`, or `git` with zero prompt lag.
-  - Optional pacman ALPM hook (`pkgtrail hook pacman`) triggers an automatic sync right after every `pacman` install, upgrade, or removal.
-- **Snapshots and export**: Automatically saves a snapshot whenever your installed software changes, so you can run `pkgtrail diff` between points in time or export your explicit app list to TOML or JSON.
+  - Uses native uninstallers (`sudo pacman -Rns`, `paru`/`yay -Rns`, `flatpak uninstall`, `sudo apt autoremove --purge`, `sudo dnf remove`) so shared dependencies needed by other apps stay intact.
+  - Deletes portable binaries and AppImages directly, then shows an interactive checklist of stored data folders (nothing is deleted unless you check it).
+  - Warns upfront if other installed packages still depend on what you are removing.
+- **Flexible usage tracking (100% optional)**: Stay completely manual (zero background services), use event-driven shell/pacman hooks (0% idle CPU), or enable a lightweight `systemd --user` daemon to count GUI, AppImage, and Flatpak opens and runtime.
+- **Snapshots & export**: Auto-saves snapshots whenever your installed state changes so you can run `pkgtrail diff` over time or export your explicit app list to TOML or JSON.
 
-## Quick start
+## Requirements
 
-### 1. Build and install
+- Linux (`x86_64` or `aarch64`)
+- No runtime dependencies (single self-contained Rust binary with bundled SQLite)
+- Rust toolchain (`cargo`) only when building from source
 
-You need Rust (`cargo`).
+| Optional tool | Used for |
+| :--- | :--- |
+| `sudo` | Only when uninstalling system packages or installing the pacman hook |
+| `paru` or `yay` | Optional AUR removal (`-Rns`) on Arch |
+| `flatpak` | Scanning and removing Flatpak apps |
+| `systemd --user` | Only if you opt into the background usage daemon |
+
+## Installation
+
+### Build from source
 
 ```bash
 git clone https://github.com/vinneamtsel/pkgtrail.git
@@ -64,81 +99,76 @@ cargo build --release
 install -Dm755 target/release/pkgtrail ~/.local/bin/pkgtrail
 ```
 
-Or grab the prebuilt Linux `x86_64` tarball from the [Releases](https://github.com/vinneamtsel/pkgtrail/releases) page.
+Make sure `~/.local/bin` is in your `PATH`.
 
-### 2. Run pkgtrail (interactive setup wizard on first launch)
+## Quick start
 
-On your first start, `pkgtrail` opens a short setup wizard explaining your 3 tracking modes (manual sync only, event-driven hooks only, or full background daemon + hooks), lets you pick your portable/AppImage folders, and runs your initial sync:
+On your first start, `pkgtrail` opens an interactive setup wizard that explains the 3 tracking modes, lets you pick which portable/AppImage folders to scan, and runs your initial sync:
 
 ```bash
 pkgtrail
 ```
 
-You can also re-run the setup wizard anytime with `pkgtrail init` (or `pkgtrail setup`), or skip the wizard and sync directly from the CLI:
+You can re-run the setup wizard anytime with `pkgtrail init` (or `pkgtrail setup`), or run a direct sync from the CLI without opening the TUI:
 
 ```bash
 pkgtrail sync
 ```
 
-### 3. Choose or change how you sync (all background pieces are optional)
+## Tracking modes
 
-`pkgtrail` works in 3 modes depending on how minimal you want your system to be:
+All background integrations are opt-in. Pick how minimal you want your setup to be:
 
-1. **100% manual (zero background processes, 0% idle CPU)**:
-   Skip hooks and the daemon completely. Just run `pkgtrail sync` (or press `r` inside the TUI) whenever you want to refresh. Because `pacman.log`, `dpkg.log`, `dnf` history, and `flatpak history` already log package events on their own, you still get full version history, dependencies, stored data, leftovers, snapshots, and safe removal. Only live app open counts require a tracker.
-2. **Event-driven hooks only (no polling loop, 0% idle CPU)**:
-   Install the pacman ALPM hook and/or shell hook so `pkgtrail` only runs when you actually install a package or run a CLI command:
-   ```bash
-   pkgtrail hook install pacman      # auto-sync after pacman transactions
-   pkgtrail hook install zsh         # or bash / fish (tracks fast CLI commands)
-   ```
-3. **Full live usage tracking (lightweight user daemon)**:
-   Polls your own user's processes in `/proc` every 5 seconds by default (`--interval` is configurable, typically ~10 MiB RAM and <0.1% CPU) to track GUI apps, AppImages, and Flatpaks:
-   ```bash
-   pkgtrail service install --interval 5000
-   pkgtrail service status
-   ```
+| Mode | Background process | Idle CPU | What it tracks |
+| :--- | :--- | :--- | :--- |
+| **1. Manual Sync (default)** | None | `0%` | Full package history, versions, age, deps, stored data, leftovers, snapshots, safe removal |
+| **2. Event-Driven Hooks** | None | `0%` | Everything above + auto-sync after `pacman` changes and fast CLI command opens |
+| **3. Full Usage Daemon** | `systemd --user` | `<0.1%` | Everything above + GUI, AppImage, and Flatpak opens, last-used dates, and runtime |
 
-Check or cleanly remove any integration anytime:
+Enable or cleanly remove any integration anytime:
 
 ```bash
-pkgtrail hook status              # see what hooks or daemon are currently active
-pkgtrail hook uninstall zsh       # remove just the zsh hook
-pkgtrail hook uninstall pacman    # remove just the pacman hook
-pkgtrail service uninstall        # stop and remove just the background daemon
-pkgtrail hook uninstall all       # remove all hooks AND stop/remove the daemon
+# Event-driven hooks (no polling loop)
+pkgtrail hook install pacman          # auto-sync after pacman transactions
+pkgtrail hook install zsh             # or bash / fish (tracks CLI launches)
+
+# Optional background daemon (5s poll interval by default)
+pkgtrail service install --interval 5000
+pkgtrail service status
+
+# Inspect or remove everything back to 100% manual
+pkgtrail hook status
+pkgtrail hook uninstall zsh           # remove one hook
+pkgtrail service uninstall            # stop and remove just the daemon
+pkgtrail hook uninstall all           # remove all hooks AND stop/remove the daemon
 ```
 
 ## Using the TUI
 
-There are 3 separate tabs. Search, filters, sorting, and visible columns are isolated per tab so changing one view never affects the others:
+`pkgtrail` has 3 independent tabs. Search, filters, sorting, and visible columns are isolated per tab so changing one view never affects the others:
 
-1. **`1 Software`**: Collapsible software list grouped by `Category`, `Family` (folds prefixes like `alsa-*`, `python-*`, `nvidia-*`), `Source`, or `Flat`. Expand any package to view its dependencies with descriptions, inspect details, or uninstall safely.
-2. **`2 History`**: Chronological log of installs, upgrades (`v1 -> v2`), downgrades, removals, and newly found portable files, with its own filters for action type, time range, and source.
+1. **`1 Software`**: Collapsible list grouped by `Category`, `Family` (groups prefixes like `alsa-*`, `python-*`, `nvidia-*` and multi-app suites automatically), `Source`, or `Flat`. Expand any package inline to inspect its dependencies with plain-English descriptions.
+2. **`2 History`**: Chronological timeline of installs, upgrades (`v1 -> v2`), downgrades, removals, and newly discovered portable files, with its own action, time-range, and source filters.
 3. **`3 Snapshots`**: Point-in-time snapshots with a scrollable diff view (`+ Added`, `- Removed`, `~ Changed`).
 
-### Keyboard shortcuts
+### Core shortcuts
 
 | Key | Action |
 | :--- | :--- |
 | `1` / `2` / `3` | Switch tabs: Software, History, Snapshots |
 | `/` | Search inside the current tab (`Esc` to clear) |
-| `f` | Filter menu for the current tab |
-| `s` | Sort menu with ascending (`▲`) / descending (`▼`) toggle |
-| `v` | Views (`Overview`, `Age`, `Usage`, `Lifecycle`, `Compact`), Inspector layout, and custom column checkboxes (`Age`, `Version`, `Opens`, `Last Opened`, `Runtime`, `Installed`, `Updated`, `Size`, `Category`, `Description`) |
-| `Space` / `→` / `←` | Collapse or expand groups and inline package dependencies (`[` / `]` folds all) |
-| `Enter` | Open full-screen scrollable details (or toggle a group header) |
-| `i` / `I` | Toggle the docked Inspector on/off (`i`) or move it between Right, Bottom, Left, Top (`I`) |
-| `+` / `-` (or `>` / `<`) | Resize the docked Inspector or Snapshot diff pane (`20%` to `75%`) |
-| `Tab` | Switch scroll focus between the list and Inspector/Diff pane |
-| `n` | Add or edit a personal note on why you installed something |
-| `d` / `Delete` | Open the Remove dialog (native uninstaller + optional stored data checklist) |
-| `S` / `r` | Create a labeled snapshot (`S`) or run a live sync (`r`) |
-| `q` | Quit |
+| `f` / `s` / `v` | Filter menu (`f`), Sort Asc/Desc (`s`), Views & column checkboxes (`v`) |
+| `Space` / `→` / `←` | Collapse or expand groups and inline dependencies (`[` / `]` folds all) |
+| `Enter` | Full-screen scrollable details |
+| `i` / `I` / `+` `-` | Toggle Inspector (`i`), move Right/Bottom/Left/Top (`I`), resize (`+`/`-`) |
+| `n` / `d` | Add a personal note (`n`) or open the safe Remove dialog (`d`) |
+| `S` / `r` / `q` | Save snapshot (`S`), sync now (`r`), quit (`q`) |
 
-## CLI commands
+See [docs/CHEAT-SHEET.md](docs/CHEAT-SHEET.md) for the complete list of TUI shortcuts and CLI commands.
 
-Read commands also support `--json` for scripts and `--db <PATH>` (or `PKGTRAIL_DB`) to use a custom database file.
+## CLI overview
+
+Read commands support `--json` for scripting and `--db <PATH>` (or `PKGTRAIL_DB`).
 
 ```bash
 pkgtrail init                                # Run the interactive setup wizard
@@ -146,21 +176,12 @@ pkgtrail sync                                # Scan all sources and backfill his
 pkgtrail list --explicit --sort size         # List explicitly installed software by size
 pkgtrail info zed                            # Full details: history, deps, stored data, usage
 pkgtrail why glibc                           # Trace reverse dependencies up to explicit roots
-pkgtrail deps alsa-utils                     # Runtime deps, shared libs, and data dirs
 pkgtrail log --since 7d                      # Recent installs, upgrades, and removals
 pkgtrail unused --days 30                    # Explicit apps not opened in 30+ days
-pkgtrail note ffmpeg "screen recording"      # Save a note explaining why you installed it
 pkgtrail remove <name>                       # Safe uninstall with optional data cleanup
 pkgtrail leftovers [--clean]                 # Find (or clean) data left by removed apps
-pkgtrail hook status                         # Check daemon, pacman, and shell hooks
-pkgtrail hook install zsh|bash|fish|pacman   # Enable a specific hook
-pkgtrail hook uninstall <target|all>         # Remove a hook (or 'all' incl. daemon)
-pkgtrail service install|status|uninstall    # Manage the user systemd daemon
-pkgtrail snapshot "before-upgrade"           # Save a labeled snapshot
 pkgtrail diff                                # Diff snapshots or compare against current state
 pkgtrail export --format toml > apps.toml    # Export a manifest across all sources
-pkgtrail watch-dir add ~/MyPortableApps      # Add another folder to scan for portables
-pkgtrail stats                               # Summary counts and disk footprint
 ```
 
 ## Config and files
@@ -184,8 +205,9 @@ ignore_binaries = ["pkgtrail", "sh", "bash", "zsh", "fish", "dash"]
 
 ## Docs
 
+- [Cheat Sheet](docs/CHEAT-SHEET.md): Full TUI keyboard shortcuts and CLI command reference.
 - [Architecture](docs/ARCHITECTURE.md): How the database, backends, sync engine, and daemon work.
-- [Roadmap](docs/ROADMAP.md): What is done and planned `v0.5.0` tasks.
+- [Roadmap](docs/ROADMAP.md): Completed features and future ideas.
 
 ## License
 
